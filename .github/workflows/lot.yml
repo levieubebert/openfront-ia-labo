@@ -84,7 +84,8 @@ jobs:
           git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
           for essai in 1 2 3 4 5 6 7 8; do
             rm -rf donnees && git worktree prune && git fetch -q origin donnees && git worktree add -f -q donnees origin/donnees
-            python importer.py resultats --donnees donnees --source "github:${{ github.run_id }}"
+            python importer.py resultats --donnees donnees --source "github:${{ github.run_id }}" | tee resume.txt
+            { echo "### Lot ${{ inputs.diff }} · version ${{ inputs.version }}"; echo; echo "```"; cat resume.txt; echo "```"; } > "$GITHUB_STEP_SUMMARY"
             cd donnees && git add memoire.db && git commit -q -m "Import du lot ${{ github.run_id }} (${{ inputs.diff }}, ${{ inputs.version }})" || true
             if git push -q origin HEAD:donnees; then exit 0; fi
             cd .. && git worktree remove -f donnees; sleep $((essai * 15))
