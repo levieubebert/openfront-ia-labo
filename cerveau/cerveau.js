@@ -1,0 +1,331 @@
+/*
+ * CERVEAU UNIQUE de l'IA OpenFront (solo).
+ * Exactement le même fichier dans le simulateur (Node) et dans le navigateur (Tampermonkey).
+ *
+ * Le cerveau ne voit JAMAIS le jeu directement : il reçoit une OBSERVATION (objet JSON simple, construite par
+ * l'adaptateur de chaque environnement) et renvoie des ACTIONS abstraites (exécutées par l'adaptateur).
+ *
+ *   decider(obs, etat, params, memoire)  →  { actions, decisions, etat }
+ *
+ * Reproductible : même observation + même état interne + mêmes paramètres + même mémoire + même graine
+ * → mêmes actions (aucun Math.random, aucune horloge ; tirages par un générateur à graine).
+ *
+ * Toute valeur stratégique est un PARAMÈTRE du registre (avec bornes et groupe) : rien n'est considéré
+ * comme optimal ; l'apprentissage (étape 3+) choisit les valeurs, la version figée v0 reprend l'ancienne logique.
+ */
+(function (racine) {
+  "use strict";
+
+  // ------------------------------------------------------------------ registre des paramètres apprenables
+  // groupe : depart, ressources, economie, alliances, priorites, changement, naval, defense, armes
+  const P = (def, min, max, groupe, aide) => ({ def, min, max, groupe, aide });
+  const REGISTRE = {
+    // départ
+    spawnYMin: P(0.15, 0, 0.5, "depart", "latitude minimale (part de la hauteur) où apparaître"),
+    spawnYMax: P(0.85, 0.5, 1, "depart", "latitude maximale"),
+    spawnAvoid: P(30, 0, 200, "depart", "pénalité par nation proche"),
+    spawnFree: P(1, 0, 3, "depart", "poids de la terre libre autour"),
+    // ressources (troupes)
+    expandKeep: P(0.15, 0.02, 0.6, "ressources", "réserve gardée en s'étendant sur la terre libre"),
+    keepLate: P(0.25, 0, 0.7, "ressources", "réserve minimale après le début"),
+    keepLateFrom: P(900, 0, 6000, "changement", "tick à partir duquel keepLate s'applique"),
+    midFrom: P(6000, 1000, 20000, "changement", "tick où commence le milieu de partie"),
+    midKeep: P(0.45, 0, 0.8, "ressources", "réserve en milieu de partie"),
+    bigFoeKeep: P(0.45, 0, 0.8, "ressources", "réserve si un voisin non allié est plus fort"),
+    expiryKeep: P(0.7, 0, 0.9, "ressources", "réserve quand l'alliance d'un plus fort expire bientôt"),
+    expiryWarn: P(900, 100, 3000, "alliances", "ticks avant expiration où l'on se méfie"),
+    // économie
+    factories: P(0.75, 0, 2, "economie", "usines par ville"),
+    ports: P(0.75, 0, 2, "economie", "ports par ville (si côtier)"),
+    firstCityTick: P(0, 0, 6000, "economie", "pas de ville avant ce tick"),
+    buildEvery: P(20, 10, 200, "economie", "ticks entre deux constructions"),
+    // priorités (attaque)
+    attackEvery: P(40, 10, 300, "priorites", "ticks entre deux décisions d'attaque"),
+    trigger: P(0.55, 0.2, 0.95, "priorites", "on attaque une nation quand troupes/max ≥ trigger"),
+    reserve: P(0.35, 0.05, 0.8, "priorites", "réserve gardée en attaquant une nation"),
+    botNeed: P(2, 0.5, 6, "priorites", "on attaque une tribu si on a botNeed × ses troupes"),
+    botMult: P(4, 1, 10, "priorites", "on envoie jusqu'à botMult × ses troupes"),
+    botStopBelow: P(0.3, 0, 0.8, "priorites", "on arrête d'attaquer les tribus sous cette part du max"),
+    nibble: P(0.1, 0, 0.5, "priorites", "part des troupes pour grignoter le plus faible quand on est bas"),
+    targetWeakest: P(1, 0, 1, "priorites", "1 = cible la plus faible, 0 = la plus grande"),
+    weakFrac: P(0.15, 0, 0.5, "priorites", "une nation sous cette part de son max est « vulnérable »"),
+    defendRatio: P(0.5, 0.1, 2, "defense", "mode défense si les attaques reçues dépassent cette part de nos troupes"),
+    defendKeep: P(0, 0, 0.9, "defense", "réserve en mode défense (0 = réserve normale)"),
+    recoverBelow: P(0, 0, 0.6, "defense", "mode récupération sous cette part du max (0 = jamais)"),
+    recoverKeep: P(0.49, 0, 0.9, "defense", "réserve en mode récupération"),
+    counter: P(0, 0, 3, "defense", "riposte si troupes dispo ≥ attaque × ce facteur (0 = jamais)"),
+    counterKeep: P(0.2, 0, 0.8, "defense", "réserve en ripostant"),
+    counterStronger: P(1.1, 0.5, 3, "defense", "riposte seulement si nos troupes ≥ agresseur × ce facteur"),
+    defPosts: P(0.3, 0, 2, "defense", "poste de défense si une attaque dépasse cette part de nos troupes (0 = jamais)"),
+    // naval / enfermé
+    boatEvery: P(100, 20, 1000, "naval", "ticks entre deux débarquements"),
+    boatFrac: P(0.2, 0.05, 0.8, "naval", "part des troupes envoyée par bateau"),
+    boatOdds: P(1.5, 0.5, 5, "naval", "débarque chez une nation si ses troupes ≤ envoi × ce facteur"),
+    boxedFrom: P(8000, 0, 30000, "changement", "le mode « enfermé » vaut à partir de ce tick"),
+    boxedBoatEvery: P(40, 10, 500, "naval", "ticks entre deux débarquements quand enfermé"),
+    boxedBoatFrac: P(0.5, 0.05, 0.9, "naval", "part des troupes par bateau quand enfermé"),
+    boxBreak: P(1.5, 0, 5, "alliances", "enfermé : rompre avec l'allié le plus faible si nos troupes ≥ × ce facteur (0 = jamais)"),
+    boxBreakEvery: P(200, 40, 2000, "alliances", "ticks entre deux examens de rupture quand enfermé"),
+    // alliances
+    acceptAllies: P(1, 0, 1, "alliances", "1 = accepte les alliances des plus forts"),
+    acceptAbove: P(0.8, 0, 3, "alliances", "… dont les troupes ≥ nos troupes × ce facteur"),
+    askAllies: P(1, 0, 1, "alliances", "1 = demande l'alliance aux voisins plus forts"),
+    askAbove: P(1, 0.2, 5, "alliances", "… dont les troupes dépassent nos troupes × ce facteur"),
+    askEvery: P(300, 50, 3000, "alliances", "ticks entre deux vagues de demandes"),
+    allyLeader: P(1, 0, 1, "alliances", "1 = demande l'alliance à la nation la plus grande si elle est plus forte"),
+    leaderStrike: P(1.2, 0, 5, "alliances", "rompt et attaque le leader quand nos troupes ≥ × les siennes (0 = jamais)"),
+    leaderStrikeShare: P(0.8, 0.2, 2, "alliances", "… et notre territoire ≥ × le sien"),
+    leaderEvery: P(300, 50, 3000, "alliances", "ticks entre deux examens du leader"),
+    extendEvery: P(100, 20, 1000, "alliances", "ticks entre deux demandes de prolongation"),
+    // armes
+    nukeLeader: P(1, 0, 1, "armes", "1 = silo + bombes sur le leader quand il nous dépasse"),
+    nukeShare: P(0.2, 0.05, 0.8, "armes", "… à partir de cette part de la carte chez le leader"),
+    nukeEvery: P(50, 10, 1000, "armes", "ticks entre deux examens des bombes"),
+    nukeMinCities: P(3, 0, 20, "armes", "villes minimum avant un silo"),
+  };
+  const PARAMS_DEFAUT = Object.fromEntries(Object.entries(REGISTRE).map(([k, v]) => [k, v.def]));
+
+  function bornerParams(p) {
+    const out = { ...PARAMS_DEFAUT };
+    for (const [k, v] of Object.entries(p || {})) {
+      const r = REGISTRE[k];
+      if (!r || typeof v !== "number" || !isFinite(v)) continue;
+      out[k] = Math.max(r.min, Math.min(r.max, v));
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------ tirages reproductibles
+  function hash32(s) {
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+    return h >>> 0;
+  }
+  function rng(graine) {
+    let a = hash32(String(graine)) || 1;
+    const f = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    f.entier = (n) => Math.floor(f() * n);
+    return f;
+  }
+
+  // ------------------------------------------------------------------ résumé discret de la situation
+  // (sert à regrouper les expériences ; ses seuils sont volontairement grossiers et pourront être appris)
+  function contexteCle(obs) {
+    const m = obs.moi, t = obs.tick;
+    const phase = t < 3000 ? "debut" : t < 12000 ? "milieu" : "fin";
+    const part = m.tuiles / Math.max(1, obs.terres);
+    const tranche = part < 0.02 ? "p0" : part < 0.08 ? "p1" : part < 0.25 ? "p2" : "p3";
+    const nations = obs.joueurs.filter((q) => q.vivant && q.type !== "Bot").sort((a, b) => b.tuiles - a.tuiles);
+    const rang = 1 + nations.filter((q) => q.tuiles > m.tuiles).length;
+    const r = rang === 1 ? "r1" : rang <= 3 ? "r2" : "r4";
+    const recu = m.attaquesRecues.reduce((s, a) => s + a.troupes, 0);
+    const menace = recu > m.troupes * 0.3 ? "menace" : "calme";
+    const fort = obs.joueurs.some((q) => q.voisin && q.type !== "Bot" && !q.allie && q.troupes > m.troupes) ? "voisin_fort" : "voisins_ok";
+    return [phase, tranche, r, menace, fort].join("|");
+  }
+
+  // ------------------------------------------------------------------ choix du départ
+  // candidats : [{ x, y, libre, foule }] fournis par l'adaptateur (échantillon reproductible de cases libres)
+  function choisirDepart(candidats, hauteur, params) {
+    const p = bornerParams(params);
+    let meilleur = null, best = -Infinity;
+    const notes = [];
+    for (const c of candidats) {
+      if (c.y < hauteur * p.spawnYMin || c.y > hauteur * p.spawnYMax) continue;
+      const s = p.spawnFree * c.libre - p.spawnAvoid * c.foule;
+      notes.push(s);
+      if (s > best) { best = s; meilleur = c; }
+    }
+    return {
+      choix: meilleur,
+      decision: { action: "depart", action_params: meilleur, options: { n: candidats.length, admissibles: notes.length },
+        raison: "max(terre libre × " + p.spawnFree + " − nations proches × " + p.spawnAvoid + ") hors latitudes " + p.spawnYMin + "–" + p.spawnYMax },
+    };
+  }
+
+  // ------------------------------------------------------------------ décision principale
+  // etat : état interne du cerveau (sérialisable), à repasser à chaque appel
+  function etatInitial() {
+    return { lastAtk: -1e9, lastBuild: -1e9, lastBoat: -1e9, noWildUntil: -1, lastAsk: -1e9, lastLeader: -1e9,
+      lastExtend: -1e9, lastNuke: -1e9, lastBoxBreak: -1e9, lastDefPost: -1e9, envoisLibres: 0 };
+  }
+
+  // memoire (facultative, figée pendant la partie pour la reproductibilité) :
+  //   { surcharges: { "<contexte_cle>" : { param: valeur } } }  → réglages appris pour une situation donnée
+  function decider(obs, etat0, params, memoire) {
+    const tk = obs.tick, m = obs.moi;
+    const ctx = contexteCle(obs);
+    const sur = memoire && memoire.surcharges && memoire.surcharges[ctx];
+    const p = bornerParams(sur ? { ...params, ...sur } : params);
+    const etat = { ...etatInitial(), ...(etat0 || {}) };
+    const R = rng((obs.graine || "") + ":" + tk);
+    const actions = [], decisions = [];
+    const note = (action, raison, extra) => decisions.push({ tick: tk, action, raison, contexte_cle: ctx, ...(extra || {}) });
+    if (!m.vivant) return { actions, decisions, etat };
+
+    const joueurs = new Map(obs.joueurs.map((q) => [q.id, q]));
+    const voisins = obs.joueurs.filter((q) => q.voisin && q.vivant);
+    const max = m.maxTroupes;
+    let home = m.troupes;
+
+    // si l'expansion libre précédente n'a rien donné, la terre libre accessible est épuisée pour un moment
+    if (etat.envoisLibres > 0 && !m.attaquesEnvoyees.some((a) => a.cible === null)) etat.noWildUntil = tk + 300;
+    etat.envoisLibres = 0;
+
+    // ---- alliances reçues
+    for (const id of m.demandesRecues) {
+      const q = joueurs.get(id);
+      if (!q) continue;
+      if (p.acceptAllies && q.troupes >= m.troupes * p.acceptAbove) { actions.push({ type: "allianceAccepter", joueur: id }); note("alliance_accepter", "plus fort que nous × " + p.acceptAbove, { cible: id }); }
+      else actions.push({ type: "allianceRefuser", joueur: id });
+    }
+    if (p.askAllies && tk - etat.lastAsk >= p.askEvery) {
+      etat.lastAsk = tk;
+      for (const q of voisins) if (q.type !== "Bot" && !q.allie && q.troupes > m.troupes * p.askAbove && q.peutDemanderAlliance) {
+        actions.push({ type: "allianceDemander", joueur: q.id }); note("alliance_demander", "voisin plus fort", { cible: q.id });
+      }
+    }
+    if (tk - etat.lastLeader >= p.leaderEvery) {
+      etat.lastLeader = tk;
+      const lead = obs.joueurs.filter((q) => q.vivant && q.type === "Nation").sort((a, b) => b.tuiles - a.tuiles)[0];
+      if (lead) {
+        if (p.leaderStrike > 0 && lead.allie && m.tuiles > lead.tuiles * p.leaderStrikeShare && m.troupes > lead.troupes * p.leaderStrike) {
+          actions.push({ type: "allianceRompre", joueur: lead.id }, { type: "attaque", cible: lead.id, troupes: m.troupes * 0.5 });
+          home -= m.troupes * 0.5;
+          note("trahir_leader", "nos troupes ≥ leader × " + p.leaderStrike, { cible: lead.id });
+        } else if (p.allyLeader && !lead.allie && lead.troupes > m.troupes && lead.peutDemanderAlliance) {
+          actions.push({ type: "allianceDemander", joueur: lead.id }); note("alliance_leader", "leader plus fort", { cible: lead.id });
+        }
+      }
+    }
+    if (tk - etat.lastExtend >= p.extendEvery) {
+      etat.lastExtend = tk;
+      for (const a of m.allies) actions.push({ type: "allianceProlonger", joueur: a.id });
+    }
+
+    // ---- attaque / expansion
+    if (tk - etat.lastAtk >= p.attackEvery) {
+      etat.lastAtk = tk;
+      const bigFoe = voisins.some((q) => q.type !== "Bot" && !q.allie && q.troupes > home);
+      const expiring = m.allies.some((a) => { const o = joueurs.get(a.id); return o && o.troupes > m.troupes * 0.8 && a.expire - tk < p.expiryWarn; });
+      const exK = Math.max(0.05, p.expandKeep, tk > p.keepLateFrom ? p.keepLate : 0, tk > p.midFrom ? p.midKeep : 0,
+        tk > p.keepLateFrom && bigFoe ? p.bigFoeKeep : 0, expiring ? p.expiryKeep : 0);
+      const incoming = m.attaquesRecues.reduce((s, a) => s + a.troupes, 0);
+      if (p.counter > 0) {
+        const parAgresseur = new Map();
+        for (const a of m.attaquesRecues) { const q = joueurs.get(a.de); if (q && q.type !== "Bot") parAgresseur.set(a.de, (parAgresseur.get(a.de) || 0) + a.troupes); }
+        const top = [...parAgresseur.entries()].sort((a, b) => b[1] - a[1])[0];
+        if (top && !m.attaquesEnvoyees.some((a) => a.cible === top[0])) {
+          const q = joueurs.get(top[0]), s = home - max * p.counterKeep;
+          if (m.troupes >= q.troupes * p.counterStronger && s > top[1] * p.counter && s > q.troupes * 0.15) {
+            actions.push({ type: "attaque", cible: q.id, troupes: s }); home -= s; note("riposte", "agresseur plus faible", { cible: q.id, troupes: s });
+          }
+        }
+      }
+      let mode = "normal";
+      if (incoming > m.troupes * p.defendRatio) { home = Math.min(home, max * Math.max(exK, p.defendKeep)); mode = "defense"; }
+      else if (p.recoverBelow > 0 && m.troupes / max < p.recoverBelow) { home = Math.min(home, max * Math.max(exK, p.recoverKeep)); mode = "recuperation"; }
+
+      if (obs.terreLibreVoisine > 0 && tk >= etat.noWildUntil && home - max * exK > 1) {
+        const s = home - max * exK;
+        actions.push({ type: "attaque", cible: null, troupes: s }); home -= s; etat.envoisLibres = 1;
+      }
+      const occupees = new Set(m.attaquesEnvoyees.map((a) => a.cible));
+      const bots = voisins.filter((q) => q.type === "Bot" && !occupees.has(q.id))
+        .sort((a, b) => a.troupes / Math.max(1, a.tuiles) - b.troupes / Math.max(1, b.tuiles));
+      for (const b of bots) {
+        const dispo = home - max * exK;
+        if (dispo < b.troupes * p.botNeed) continue;
+        const s = Math.min(dispo, b.troupes * p.botMult);
+        actions.push({ type: "attaque", cible: b.id, troupes: s }); home -= s;
+        if (home < max * p.botStopBelow) break;
+      }
+      const ennemis = voisins.filter((q) => q.type !== "Bot" && !q.allie);
+      const enferme = tk >= p.boxedFrom && !ennemis.length && !bots.length && (obs.terreLibreVoisine === 0 || tk < etat.noWildUntil) && m.troupes / max >= p.trigger;
+      if (m.cotier && tk - etat.lastBoat >= (enferme ? p.boxedBoatEvery : p.boatEvery) && home - max * exK > 1) {
+        etat.lastBoat = tk;
+        const dispo = home - max * exK;
+        const frac = enferme ? p.boxedBoatFrac : p.boatFrac;
+        actions.push({ type: "debarquement", troupes: dispo * frac, cote: dispo, chances: p.boatOdds, enferme,
+          exclure: voisins.map((q) => q.id) });
+        note(enferme ? "debarquement_enferme" : "debarquement", enferme ? "plus de voisin attaquable" : "routine", { troupes: dispo * frac });
+        home -= dispo * frac; // supposé envoyé (l'adaptateur peut ne trouver aucune cible : différence notée au rapport)
+      }
+      if (enferme && p.boxBreak > 0 && tk - etat.lastBoxBreak >= p.boxBreakEvery) {
+        etat.lastBoxBreak = tk;
+        const allie = voisins.filter((q) => q.type !== "Bot" && q.allie).sort((a, b) => a.troupes - b.troupes)[0];
+        if (allie && home >= allie.troupes * p.boxBreak) {
+          actions.push({ type: "allianceRompre", joueur: allie.id }, { type: "attaque", cible: allie.id, troupes: home - max * p.reserve });
+          note("rompre_enferme", "enfermé, allié le plus faible écrasable", { cible: allie.id, troupes: home - max * p.reserve });
+          home = max * p.reserve;
+        }
+      }
+      const ratio = home / max;
+      if (ennemis.length && ratio >= p.trigger) {
+        const vuln = (q) => (q.troupes < q.maxTroupes * p.weakFrac ? 1 : 0);
+        ennemis.sort((a, b) => vuln(b) - vuln(a) || (p.targetWeakest >= 0.5 ? a.troupes - b.troupes : b.tuiles - a.tuiles));
+        const s = home - max * p.reserve;
+        const t = ennemis.find((q) => q.troupes < s * 1.2) || ennemis[0];
+        if (home >= t.troupes * 0.2 && s > 1) {
+          actions.push({ type: "attaque", cible: t.id, troupes: s }); home -= s;
+          note("attaque_nation", "troupes/max ≥ " + p.trigger, { cible: t.id, troupes: s, options: ennemis.map((q) => q.id), mode });
+        }
+      } else if (ennemis.length && ratio < p.reserve && p.nibble > 0) {
+        const t = ennemis.slice().sort((a, b) => a.troupes - b.troupes)[0];
+        const s = home * p.nibble;
+        if (s > t.troupes * 2) { actions.push({ type: "attaque", cible: t.id, troupes: s }); note("grignoter", "nous sommes bas, cible très faible", { cible: t.id, troupes: s }); }
+      }
+    }
+
+    // ---- bombes sur le leader
+    if (p.nukeLeader >= 0.5 && tk - etat.lastNuke >= p.nukeEvery) {
+      etat.lastNuke = tk;
+      const lead = obs.joueurs.filter((q) => q.vivant && q.type !== "Bot").sort((a, b) => b.tuiles - a.tuiles)[0];
+      if (lead && lead.tuiles > obs.terres * p.nukeShare && lead.tuiles > m.tuiles && !lead.allie) {
+        if (!m.silos && m.villes >= p.nukeMinCities && m.or >= obs.couts.MissileSilo) { actions.push({ type: "construire", unite: "Missile Silo" }); note("silo", "leader dépasse " + p.nukeShare); }
+        else if (m.silos) {
+          const bombe = m.or >= obs.couts.HydrogenBomb ? "Hydrogen Bomb" : m.or >= obs.couts.AtomBomb * 1.5 ? "Atom Bomb" : null;
+          if (bombe && lead.villes > 0) { actions.push({ type: "bombe", unite: bombe, cible: lead.id, choix: R() }); note("bombe", "leader dépasse " + p.nukeShare, { cible: lead.id, bombe }); }
+        }
+      }
+    }
+    // ---- poste de défense face à une grosse attaque
+    if (p.defPosts > 0 && tk - etat.lastDefPost >= 20) {
+      etat.lastDefPost = tk;
+      const inc = m.attaquesRecues.filter((a) => joueurs.has(a.de)).sort((a, b) => b.troupes - a.troupes)[0];
+      if (inc && inc.troupes > m.troupes * p.defPosts && m.postes < m.villes && m.or >= obs.couts.DefensePost) {
+        actions.push({ type: "construire", unite: "Defense Post", face: inc.de }); note("poste_defense", "attaque > " + p.defPosts + " de nos troupes", { cible: inc.de });
+      }
+    }
+    // ---- économie
+    if (tk - etat.lastBuild >= p.buildEvery) {
+      etat.lastBuild = tk;
+      const villes = Math.max(1, m.villes);
+      const voulu = [["Port", m.cotier ? Math.max(1, Math.ceil(villes * p.ports)) : 0, m.ports], ["Factory", Math.floor(villes * p.factories), m.usines]];
+      voulu.sort((a, b) => a[2] / Math.max(1, a[1]) - b[2] / Math.max(1, b[1]));
+      const choix = [];
+      for (const [u, n, a] of voulu) if (a < n && m.or >= obs.couts[u]) choix.push(u);
+      if (tk >= p.firstCityTick && m.or >= obs.couts.City) choix.push("City");
+      // l'adaptateur essaie dans l'ordre et s'arrête au premier bâtiment posé
+      if (choix.length) actions.push({ type: "construire", unite: choix[0], sinon: choix.slice(1) });
+    }
+    return { actions, decisions, etat };
+  }
+
+  // ------------------------------------------------------------------ fin de partie : seule l'annonce du moteur compte
+  // fin : { vainqueur: {type:'player'|'nation'|'team', id} | null, moiVivant, interruption?: 'temps'|'stagnation'|'manuel'|'erreur' }
+  function issueOfficielle(fin, monId) {
+    if (fin.erreur) return "erreur_technique";
+    if (fin.vainqueur) return fin.vainqueur.type === "player" && fin.vainqueur.id === monId ? "victoire_confirmee" : "defaite_confirmee";
+    if (fin.moiVivant === false) return "defaite_confirmee";
+    if (fin.interruption === "manuel") return "abandonnee";
+    if (fin.interruption) return "interrompue";
+    return "en_cours";
+  }
+
+  const VERSION_CODE = "cerveau-2.0";
+  const api = { VERSION_CODE, REGISTRE, PARAMS_DEFAUT, bornerParams, rng, hash32, contexteCle, choisirDepart,
+    etatInitial, decider, issueOfficielle };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else racine.OFIA_CERVEAU = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);

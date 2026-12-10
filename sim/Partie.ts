@@ -1,0 +1,306 @@
+/**
+ * ADAPTATEUR SIMULATEUR du cerveau unique + exécution d'une partie COMPLÈTE (solo, World 4000, réglages par défaut).
+ *
+ *   node --import tsx tests/sim/ofia/Partie.ts --graine g1 --diff Easy --version v0 [--serveur] [--role reference]
+ *          [--limite-ticks 60000] [--limite-min 30] [--journal]
+ *
+ * La partie ne se termine QUE par :
+ *   - l'annonce du vainqueur par le moteur (WinCheckExecution → game.getWinner()),
+ *   - notre élimination (moteur),
+ *   - une limite (temps réel, ticks, stagnation) → « interrompue », jamais une victoire,
+ *   - une erreur technique.
+ * La prédiction de victoire de l'ancien système est seulement notée (analyse), jamais comptée.
+ * Sortie : une ligne JSON (et la partie + ses décisions envoyées au serveur avec --serveur).
+ */
+import { Difficulty, GameMapSize, GameMapType, GameMode, GameType, PlayerInfo, PlayerType, UnitType } from "@openfront/engine-api/game/GameTypes";
+import { GameConfig, GameStartInfo } from "@openfront/engine-api/Schemas";
+import { loadTerrainMap } from "@openfront/engine-lib/game/TerrainMapLoader";
+import { PseudoRandom } from "@openfront/engine-lib/PseudoRandom";
+import { simpleHash } from "@openfront/engine-lib/Util";
+import { EngineConfig } from "@openfront/engine/configuration/EngineConfig";
+import { Executor } from "@openfront/engine/execution/ExecutionManager";
+import { createGame } from "@openfront/engine/game/GameImpl";
+import { createNationsForGame } from "@openfront/engine/game/NationCreation";
+import { GameRunner } from "@openfront/engine/GameRunner";
+import { canBuildTransportShip } from "@openfront/engine/game/TransportShipUtils";
+import { loadMapFiles } from "@openfront/shared/GameMapLoader";
+import { createHash } from "crypto";
+import { readFileSync, writeFileSync } from "fs";
+import { createRequire } from "module";
+import path from "path";
+import { fileURLToPath } from "url";
+import { NodeGameMapLoader } from "../../perf/fullgame/NodeGameMapLoader";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+export const SYSTEME = process.env.OFIA_SYSTEME ?? path.join(ROOT, "ofia"); // dossier contenant cerveau/ et versions/
+const FICHIER_CERVEAU = path.join(SYSTEME, "cerveau", "cerveau.js");
+const C = createRequire(import.meta.url)(FICHIER_CERVEAU);
+export const EMPREINTE_CERVEAU = createHash("sha256").update(readFileSync(FICHIER_CERVEAU)).digest("hex").slice(0, 12);
+const SERVEUR = process.env.OFIA_SERVEUR ?? "http://127.0.0.1:8765";
+
+export function chargerVersion(nom: string) {
+  const v = JSON.parse(readFileSync(path.join(SYSTEME, "versions", nom + ".json"), "utf8"));
+  return { ...v, params: C.bornerParams(v.params) };
+}
+
+const UNITE: Record<string, UnitType> = {
+  City: UnitType.City, Port: UnitType.Port, Factory: UnitType.Factory, "Defense Post": UnitType.DefensePost,
+  "Missile Silo": UnitType.MissileSilo, "Atom Bomb": UnitType.AtomBomb, "Hydrogen Bomb": UnitType.HydrogenBomb,
+};
+const TYPE = (q: any) => (q.type() === PlayerType.Bot ? "Bot" : q.type() === PlayerType.Nation ? "Nation" : "Human");
+
+async function post(route: string, corps: any) {
+  try {
+    const r = await fetch(SERVEUR + route, { method: "POST", body: JSON.stringify(corps) });
+    return await r.json();
+  } catch (e) { return { erreur: String(e) }; }
+}
+
+export interface Options {
+  graine: string; diff: string; version: string; params?: any; role?: string; serveur?: boolean; journal?: boolean;
+  limiteTicks?: number; limiteMin?: number; stagnationTicks?: number; jeuEval?: string | null; officielle?: boolean;
+  memoire?: any; capture?: (obs: any, etatAvant: any, r: any) => void; surIntervalle?: (g: any, me: any, tick: number) => void;
+}
+
+export async function jouer(o: Options) {
+  const version = chargerVersion(o.version);
+  const params = C.bornerParams({ ...version.params, ...(o.params ?? {}) });
+  const memoire = o.memoire ?? version.memoire ?? null; // figée pendant la partie
+  const limiteTicks = o.limiteTicks ?? 72000, limiteMs = (o.limiteMin ?? 30) * 60000, stagTicks = o.stagnationTicks ?? 12000;
+  const diff = (Difficulty as Record<string, Difficulty>)[o.diff];
+  const gameConfig: GameConfig = {
+    gameMap: GameMapType.World4000, gameMapSize: GameMapSize.Normal, gameMode: GameMode.FFA, gameType: GameType.Singleplayer,
+    difficulty: diff, nations: "default", donateGold: false, donateTroops: false, bots: 400,
+    infiniteGold: false, infiniteTroops: false, instantBuild: false, randomSpawn: false,
+  } as GameConfig;
+  const clientID = "SIMBOT01";
+  const gameID = ("G" + Math.abs(simpleHash(o.graine)).toString(36) + "0000000").slice(0, 9);
+  const partieId = `sim:${o.version}:${o.diff}:${o.graine}:${Date.now().toString(36)}`;
+  const gameStart = { gameID, lobbyCreatedAt: 0, config: gameConfig, players: [{ clientID, username: "Autopilot" }] } as GameStartInfo;
+  const config = new EngineConfig(gameConfig, false);
+  const terrain = await loadTerrainMap(await loadMapFiles(new NodeGameMapLoader(path.join(ROOT, "resources/maps")), gameConfig.gameMap, gameConfig.gameMapSize));
+  const random = new PseudoRandom(simpleHash(gameID));
+  const me0 = new PlayerInfo("Autopilot", PlayerType.Human, clientID, random.nextID());
+  const nations = createNationsForGame(gameStart, terrain.nations, terrain.additionalNations, 1, random);
+  const game = createGame([me0], nations, terrain.gameMap, terrain.miniGameMap, config, terrain.teamGameSpawnAreas);
+  let fatal: string | undefined;
+  const runner = new GameRunner(game, new Executor(game, gameID, clientID), (gu: any) => { if ("errMsg" in gu) fatal = gu.errMsg; });
+  runner.init();
+
+  // tirages de l'EXÉCUTION (choix des cases) : graine propre à la partie, séparés de ceux du cerveau
+  const rnd = new PseudoRandom(simpleHash(o.graine + "bot"));
+  let turn = 0, pending: any[] = [];
+  const send = (intent: any) => pending.push({ ...intent, clientID });
+  const step = () => { runner.addTurn({ turnNumber: turn++, intents: pending } as any); pending = []; runner.executeNextTick(); };
+  const decisions: any[] = [];
+  const t0 = Date.now();
+  const W = game.width(), H = game.height();
+
+  // ---------------- départ : l'adaptateur décrit des cases candidates, le cerveau choisit
+  let spawnXY: number[] = [];
+  let spawned = false;
+  while (game.inSpawnPhase()) {
+    if (!spawned && turn >= 80) {
+      const cands: any[] = [];
+      for (let i = 0; i < 200; i++) {
+        const t = game.ref(rnd.nextInt(0, W), rnd.nextInt(0, H));
+        if (!game.isLand(t) || game.hasOwner(t)) continue;
+        const x0 = game.x(t), y0 = game.y(t);
+        let libre = 0, foule = 0;
+        for (let dy = -40; dy <= 40; dy += 8) for (let dx = -40; dx <= 40; dx += 8) {
+          const x = x0 + dx, y = y0 + dy;
+          if (x < 0 || y < 0 || x >= W || y >= H) continue;
+          const r = game.ref(x, y); if (game.isLand(r) && !game.hasOwner(r)) libre++;
+        }
+        for (let dy = -120; dy <= 120; dy += 15) for (let dx = -120; dx <= 120; dx += 15) {
+          const x = x0 + dx, y = y0 + dy;
+          if (x < 0 || y < 0 || x >= W || y >= H) continue;
+          const ow = game.owner(game.ref(x, y)); if (ow.isPlayer() && ow.type() === PlayerType.Nation) foule++;
+        }
+        cands.push({ x: x0, y: y0, libre, foule });
+      }
+      const d = C.choisirDepart(cands, H, params);
+      if (d.choix) { send({ type: "spawn", tile: game.ref(d.choix.x, d.choix.y) }); spawnXY = [d.choix.x, d.choix.y]; }
+      decisions.push({ tick: game.ticks(), ...d.decision });
+      spawned = true;
+    }
+    step();
+    if (turn > 2000) throw new Error("phase d'apparition bloquée");
+  }
+
+  const me = game.playerByClientID(clientID)!;
+  const L = game.numLandTiles();
+  const cout = (u: UnitType) => Number(game.unitInfo(u).cost(game, me));
+  const nb: number[] = [];
+
+  // ---------------- observation (même format que l'adaptateur navigateur)
+  const observer = () => {
+    const vois = new Map<string, any>();
+    let libre = 0, i = 0, cotier = false;
+    for (const t of me.borderTiles()) {
+      if ((i++ & 3) !== 0) continue;
+      if (!cotier && game.isOceanShore(t)) cotier = true;
+      const n = game.neighbors4(t, nb);
+      for (let k = 0; k < n; k++) {
+        if (!game.isLand(nb[k])) continue;
+        const ow = game.owner(nb[k]);
+        if (!ow.isPlayer()) libre++; else if (ow !== me) vois.set(ow.id(), ow);
+      }
+    }
+    const liste = new Map<string, any>();
+    for (const q of game.players()) if (q !== me && q.isAlive() && (q.type() !== PlayerType.Bot || vois.has(q.id()))) liste.set(q.id(), q);
+    const joueurs = [...liste.values()].map((q) => ({
+      id: q.id(), type: TYPE(q), vivant: q.isAlive(), troupes: q.troops(), maxTroupes: game.config().maxTroops(q), tuiles: q.numTilesOwned(),
+      allie: me.isAlliedWith(q), voisin: vois.has(q.id()), peutDemanderAlliance: q.type() !== PlayerType.Bot ? !!me.canSendAllianceRequest(q) : false,
+      villes: q.type() !== PlayerType.Bot ? q.unitCount(UnitType.City) : 0,
+    }));
+    return {
+      graine: o.graine, tick: game.ticks(), terres: L, terreLibreVoisine: libre,
+      moi: {
+        id: me.id(), vivant: me.isAlive(), troupes: me.troops(), maxTroupes: game.config().maxTroops(me), tuiles: me.numTilesOwned(),
+        or: Number(me.gold()), villes: me.unitCount(UnitType.City), ports: me.unitCount(UnitType.Port), usines: me.unitCount(UnitType.Factory),
+        silos: me.units(UnitType.MissileSilo).length, postes: me.units(UnitType.DefensePost).length, cotier,
+        attaquesRecues: me.incomingAttacks().map((a) => ({ de: a.attacker().isPlayer() ? a.attacker().id() : null, troupes: a.troops() })),
+        attaquesEnvoyees: me.outgoingAttacks().map((a) => ({ cible: a.target().isPlayer() ? (a.target() as any).id() : null, troupes: a.troops() })),
+        allies: me.alliances().map((a) => ({ id: a.other(me).id(), expire: a.expiresAt() })),
+        demandesRecues: me.incomingAllianceRequests().map((r) => r.requestor().id()),
+      },
+      joueurs,
+      couts: { City: cout(UnitType.City), Port: cout(UnitType.Port), Factory: cout(UnitType.Factory), DefensePost: cout(UnitType.DefensePost),
+        MissileSilo: cout(UnitType.MissileSilo), AtomBomb: cout(UnitType.AtomBomb), HydrogenBomb: cout(UnitType.HydrogenBomb) },
+    };
+  };
+
+  // ---------------- exécution technique des actions abstraites
+  const construire = (u: UnitType, face?: string): boolean => {
+    if (u === UnitType.DefensePost && face) {
+      const foe = game.player(face as any); const bt = [...me.borderTiles()];
+      for (let k = 0; k < 60 && bt.length; k++) {
+        const t = bt[rnd.nextInt(0, bt.length)]; const n = game.neighbors4(t, nb);
+        let touche = false; for (let j = 0; j < n; j++) if (game.owner(nb[j]) === foe) touche = true;
+        if (!touche) continue;
+        const x = game.x(t) + rnd.nextInt(-6, 7), y = game.y(t) + rnd.nextInt(-6, 7);
+        if (!game.isValidCoord(x, y)) continue;
+        const r = game.ref(x, y); if (game.owner(r) !== me) continue;
+        const ok = me.canBuild(u, r); if (ok !== false) { send({ type: "build_unit", unit: u, tile: ok }); return true; }
+      }
+      return false;
+    }
+    const tiles = [...me.tiles()];
+    for (let k = 0; k < 20 && tiles.length; k++) {
+      const t = tiles[rnd.nextInt(0, tiles.length)];
+      if (u === UnitType.Port && !game.isOceanShore(t)) continue;
+      if (u !== UnitType.Port && game.isBorder(t)) continue;
+      const ok = me.canBuild(u, t); if (ok !== false) { send({ type: "build_unit", unit: u, tile: ok }); return true; }
+    }
+    return false;
+  };
+  const debarquer = (a: any) => {
+    if (me.unitCount(UnitType.TransportShip) >= game.config().boatMaxNumber()) return 0;
+    const shore = [...me.borderTiles()].filter((t) => game.isOceanShore(t)); if (!shore.length) return 0;
+    const src = shore[rnd.nextInt(0, shore.length)]; const x = game.x(src), y = game.y(src);
+    const exclus = new Set(a.exclure);
+    for (const passe of [true, false]) for (const R of a.enferme ? [400, 0] : [150, 400]) for (let i = 0; i < 300; i++) {
+      const X = R ? rnd.nextInt(x - R, x + R) : rnd.nextInt(0, W), Y = R ? rnd.nextInt(y - R, y + R) : rnd.nextInt(0, H);
+      if (!game.isValidCoord(X, Y)) continue;
+      const t = game.ref(X, Y); if (!game.isLand(t) || game.isImpassable(t)) continue;
+      const ow = game.owner(t); if (ow === me) continue;
+      if (ow.isPlayer() && (exclus.has(ow.id()) || me.isFriendly(ow) || ow.troops() > a.troupes * a.chances)) continue;
+      if (passe && ow.isPlayer() && ow.type() !== PlayerType.Bot) continue;
+      if (canBuildTransportShip(game, me, t) === false) continue;
+      send({ type: "boat", troops: a.troupes, dst: t }); return a.troupes;
+    }
+    return 0;
+  };
+  const executer = (a: any) => {
+    switch (a.type) {
+      case "attaque": if (a.troupes >= 1) send({ type: "attack", targetID: a.cible, troops: a.troupes }); break;
+      case "allianceAccepter": case "allianceDemander": send({ type: "allianceRequest", recipient: a.joueur }); break;
+      case "allianceRefuser": send({ type: "allianceReject", requestor: a.joueur }); break;
+      case "allianceRompre": send({ type: "breakAlliance", recipient: a.joueur }); break;
+      case "allianceProlonger": send({ type: "allianceExtension", recipient: a.joueur }); break;
+      case "debarquement": debarquer(a); break;
+      case "construire": for (const u of [a.unite, ...(a.sinon ?? [])]) if (construire(UNITE[u], a.face)) break; break;
+      case "bombe": {
+        const cible = game.player(a.cible); const villes = cible.units(UnitType.City);
+        if (villes.length) { const t = villes[Math.floor(a.choix * villes.length)].tile(); if (me.canBuild(UNITE[a.unite], t) !== false) send({ type: "build_unit", unit: UNITE[a.unite], tile: t }); }
+        break;
+      }
+    }
+  };
+
+  // ---------------- boucle : décision toutes les 10 ticks (1 s de jeu), fin officielle uniquement
+  let etat = C.etatInitial();
+  let fin: any = null, prediteA: number | null = null;
+  const hist: number[][] = [];
+  const terminer = (f: any) => { fin = f; };
+  while (!fin) {
+    try {
+      const tk = game.ticks();
+      if (tk % 10 === 0) {
+        const obs = observer();
+        const avant = etat;
+        const r = C.decider(obs, etat, params, memoire);
+        o.capture?.(obs, avant, r);
+        etat = r.etat;
+        for (const a of r.actions) executer(a);
+        for (const d of r.decisions) decisions.push({ ...d, etat: { part: me.numTilesOwned() / L, troupes: me.troops() / obs.moi.maxTroupes, or: obs.moi.or, villes: obs.moi.villes } });
+      }
+      step();
+      if (fatal) { terminer({ erreur: fatal }); break; }
+      const w: any = game.getWinner();
+      if (w) { terminer({ vainqueur: w.isPlayer?.() ? { type: w.clientID() ? "player" : "nation", id: w.clientID() ?? w.name(), nom: w.displayName() } : { type: "team", id: String(w) } }); break; }
+      if (!me.isAlive()) { terminer({ moiVivant: false, tueur: null }); break; }
+      if (game.ticks() % 200 === 0) {
+        const ps = game.players().filter((q) => q.isAlive()).sort((a, b) => b.numTilesOwned() - a.numTilesOwned());
+        const top = ps.find((q) => q !== me)!; const mine = me.numTilesOwned() / L, topS = top.numTilesOwned() / L;
+        if (prediteA === null && mine >= 0.55 && topS <= 0.2 && me.troops() >= top.troops() * 1.5) prediteA = game.ticks(); // analyse seulement
+        hist.push([game.ticks(), mine, topS, ps.indexOf(me) + 1]);
+        o.surIntervalle?.(game, me, game.ticks());
+        // stagnation multi-indicateurs : notre part, celle du premier rival et notre rang n'ont presque pas bougé
+        const k = stagTicks / 200;
+        if (stagTicks > 0 && hist.length > k) {
+          const a = hist[hist.length - 1 - k], b = hist[hist.length - 1];
+          if (Math.abs(b[1] - a[1]) < 0.005 && Math.abs(b[2] - a[2]) < 0.005 && a[3] === b[3]) { terminer({ interruption: "stagnation" }); break; }
+        }
+      }
+      if (game.ticks() >= limiteTicks) { terminer({ interruption: "ticks" }); break; }
+      if (Date.now() - t0 > limiteMs) { terminer({ interruption: "temps" }); break; }
+    } catch (e: any) { terminer({ erreur: String(e?.stack ?? e).slice(0, 500) }); break; }
+  }
+
+  const issue = C.issueOfficielle({ ...fin, moiVivant: fin.moiVivant ?? me.isAlive() }, clientID);
+  const ps = game.players().filter((q) => q.isAlive()).sort((a, b) => b.numTilesOwned() - a.numTilesOwned());
+  const top = ps.find((q) => q !== me);
+  const res = {
+    id: partieId, env: "simulateur", difficulte: o.diff, carte: "World4000", version_cerveau: `${o.version}/${C.VERSION_CODE}#${EMPREINTE_CERVEAU}`,
+    role: o.role ?? "reference", officielle: o.officielle ? 1 : 0, jeu_eval: o.jeuEval ?? null, graine: o.graine, spawn_x: spawnXY[0], spawn_y: spawnXY[1],
+    issue, resultat: issue === "victoire_confirmee" ? "victoire" : issue === "defaite_confirmee" ? "defaite" : "interrompue",
+    victoire_reelle: issue === "victoire_confirmee" ? 1 : 0, victoire_predite: prediteA !== null ? 1 : 0,
+    cause_fin: fin.vainqueur ? "vainqueur déclaré : " + fin.vainqueur.nom : fin.moiVivant === false ? "éliminé" : fin.interruption ?? "erreur",
+    detail_fin: { vainqueur_moteur: fin.vainqueur ?? null, predite_au_tick: prediteA, erreur: fin.erreur ?? null, limite: fin.interruption ?? null },
+    ticks: game.ticks(), duree_s: (Date.now() - t0) / 1000, part_finale: +(100 * me.numTilesOwned() / L).toFixed(2),
+    part_rival: top ? +(100 * top.numTilesOwned() / L).toFixed(2) : 0, rang: ps.indexOf(me) + 1,
+    debut: new Date(t0).toISOString(), fin: new Date().toISOString(), params, source: "Partie.ts",
+  };
+  if (o.serveur) {
+    await post("/api/partie", res);
+    for (const d of decisions) await post("/api/decision", { partie_id: partieId, tick: d.tick, etat: d.etat ?? {}, contexte_cle: d.contexte_cle, options: d.options ?? null,
+      action: d.action, action_params: { cible: d.cible ?? null, troupes: d.troupes ?? null, ...(d.action_params ? { choix: d.action_params } : {}) }, raison: d.raison, mode: d.mode ?? "fige" });
+  }
+  return { ...res, n_decisions: decisions.length, decisions: o.journal ? decisions : undefined };
+}
+
+function arg(n: string, d?: string) { const i = process.argv.indexOf("--" + n); return i >= 0 ? process.argv[i + 1] : d; }
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  console.debug = () => {}; console.info = () => {}; console.warn = () => {};
+  const log = console.log; console.log = () => {};
+  jouer({ graine: arg("graine", "g1")!, diff: arg("diff", "Easy")!, version: arg("version", "v0")!, role: arg("role"), serveur: process.argv.includes("--serveur"),
+    journal: process.argv.includes("--journal") || !!arg("sortie"), limiteTicks: arg("limite-ticks") ? +arg("limite-ticks")! : undefined, limiteMin: arg("limite-min") ? +arg("limite-min")! : undefined,
+    stagnationTicks: arg("stagnation") ? +arg("stagnation")! : undefined, jeuEval: arg("jeu"), params: arg("params") ? JSON.parse(arg("params")!) : undefined })
+    .then((r) => {
+      // --sortie : résultat + décisions dans un fichier (exécution dans le cloud, importé ensuite par le PC)
+      const f = arg("sortie"); if (f) writeFileSync(f, JSON.stringify(r));
+      log(JSON.stringify({ ...r, decisions: undefined }));
+    }).catch((e) => { console.error(e); process.exit(1); });
+}

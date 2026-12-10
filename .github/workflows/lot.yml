@@ -1,0 +1,61 @@
+name: lot
+# Joue des parties COMPLÈTES du simulateur OpenFront (solo, World 4000) avec le cerveau de ce dépôt.
+# Une partie par machine ; le PC récupère les résultats (artefacts) et les importe dans sa mémoire locale.
+on:
+  workflow_dispatch:
+    inputs:
+      graines: { description: "graines séparées par des virgules", required: true }
+      diff: { description: "Easy / Medium / Hard / Impossible", default: "Easy" }
+      version: { description: "version figée (versions/<nom>.json)", default: "v0" }
+      role: { default: "reference" }
+      jeu: { description: "regression / inedit / (vide)", default: "" }
+      limite_ticks: { default: "72000" }
+      stagnation: { default: "0" }
+env:
+  MOTEUR_COMMIT: 3f8378b25f8e7960e731496b0f7efeb4b2b14ef6   # même build que le simulateur local (reproductibilité)
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    outputs:
+      matrice: ${{ steps.m.outputs.m }}
+    steps:
+      - id: m
+        env: { G: "${{ inputs.graines }}" }
+        run: echo "m=$(printf '%s' "$G" | jq -R -c 'split(",") | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
+  partie:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        graine: ${{ fromJson(needs.prep.outputs.matrice) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Moteur OpenFront (commit figé)
+        run: |
+          git init -q moteur && cd moteur
+          git remote add origin https://github.com/openfrontio/OpenFrontIO.git
+          git fetch -q --depth=1 origin "$MOTEUR_COMMIT" && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: "24", cache: "npm", cache-dependency-path: moteur/package-lock.json }
+      - run: cd moteur && npm ci --ignore-scripts --no-audit --no-fund
+      - name: Partie
+        env:
+          GRAINE: ${{ matrix.graine }}
+          DIFF: ${{ inputs.diff }}
+          VERSION: ${{ inputs.version }}
+          ROLE: ${{ inputs.role }}
+          JEU: ${{ inputs.jeu }}
+          LIMITE: ${{ inputs.limite_ticks }}
+          STAG: ${{ inputs.stagnation }}
+        run: |
+          mkdir -p moteur/tests/sim/ofia moteur/ofia
+          cp sim/Partie.ts moteur/tests/sim/ofia/ && cp -r cerveau versions moteur/ofia/
+          cd moteur
+          node --import tsx tests/sim/ofia/Partie.ts --graine "$GRAINE" --diff "$DIFF" --version "$VERSION" --role "$ROLE" \
+            ${JEU:+--jeu "$JEU"} --limite-ticks "$LIMITE" --stagnation "$STAG" --limite-min 330 --sortie "$GITHUB_WORKSPACE/resultat.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "partie-${{ matrix.graine }}", path: resultat.json, if-no-files-found: warn, retention-days: 14 }
