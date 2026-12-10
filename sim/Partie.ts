@@ -357,6 +357,7 @@ export async function jouer(o: Options) {
         else if (fort.n + 1 <= a.pret && (fort.n + 1) * cA <= a.budget) for (let i = 0; i <= fort.n; i++) tirer(UnitType.AtomBomb, fort.t);
         break;
       }
+      case "cibler": send({ type: "targetPlayer", target: a.cible }); break;
       case "patrouille": { const ids = me.units(UnitType.Warship).map((x) => x.id()); if (ids.length) send({ type: "move_warship", unitIds: ids, tile: a.cible }); break; }
       case "ameliorer": for (const u of [a.unite, ...(a.sinon ?? [])]) if (ameliorer(UNITE[u], a.niveauMax)) break; break;
       case "bombe": {

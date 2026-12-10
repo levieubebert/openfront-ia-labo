@@ -63,7 +63,7 @@
   const GESTIONNAIRES = {
     attack: "onSendAttackIntent", boat: "onSendBoatAttackIntent", build: "onBuildUnitIntent", spawn: "onSendSpawnIntentEvent",
     allyReq: "onSendAllianceRequest", allyReject: "onAllianceRejectUIEvent", allyBreak: "onBreakAllianceRequestUIEvent",
-    allyExtend: "onSendAllianceExtensionIntent", upgrade: "onSendUpgradeStructureIntent", warship: "onMoveWarshipEvent",
+    allyExtend: "onSendAllianceExtensionIntent", upgrade: "onSendUpgradeStructureIntent", warship: "onMoveWarshipEvent", target: "onSendTargetPlayerIntent",
   };
   function classesEvenements(bus) {
     let map = bus.listeners;
@@ -362,6 +362,7 @@
         } else log("☢ frappe reportée : cible protégée par " + fort.n + " missile(s) SAM, on attend assez de bombes");
         break;
       }
+      case "cibler": emettre("target", a.cible); break;
       case "patrouille": { const ids = me.units("Warship").map((u) => u.id()); if (ids.length) emettre("warship", ids, a.cible); break; }
       case "ameliorer": for (const u of [a.unite, ...(a.sinon || [])]) if (await ameliorer(g, me, u, a.niveauMax)) break; break;
       case "bombe": {

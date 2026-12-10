@@ -106,6 +106,16 @@
     guerreNavires: P(2, 0, 10, "naval", "nombre de navires de guerre voulus"),
     guerreMinCommerce: P(2, 1, 20, "naval", "bateaux de commerce ennemis minimum dans la zone pour y aller"),
     guerreEvery: P(200, 50, 2000, "naval", "ticks entre deux déplacements de la patrouille vers la zone la plus fréquentée"),
+    // diplomatie tirée du code des nations (Moyen et au-dessus) :
+    //  - une nation attaque la cible que son allié désigne (assistAllies) → on désigne notre cible
+    //  - elles attaquent en meute et bombardent le leader qui s'échappe, sauf s'il est leur allié → quand on mène, alliance avec tous
+    //  - elles s'acharnent sur les traîtres → plus de trahison
+    //  - elles se joignent à une attaque sur le leader adverse dès qu'il reçoit ≥ 10 % de ses troupes → on lance la meute
+    cibleOn: P(0, 0, 1, "diplomatie", "1 = désigner notre cible : nos alliés nations l'attaquent avec nous"),
+    meneurDiplo: P(0, 0, 1, "diplomatie", "1 = quand on mène largement, alliance demandée à toutes les nations (elles ne bombardent pas un allié)"),
+    meneurFacteur: P(3, 1.5, 6, "diplomatie", "on « mène » quand nos terres ≥ ce facteur × la médiane des 10 suivants (les nations réagissent à 6)"),
+    trahisonOff: P(0, 0, 1, "diplomatie", "1 = ne jamais rompre une alliance (les nations attaquent les traîtres)"),
+    couronneOn: P(0, 0, 1, "diplomatie", "1 = attaquer le leader adverse qui s'échappe avec ≥ 12 % de ses troupes, pour que les nations s'y joignent"),
     // épargne : sans elle, l'or part en petites dépenses et on n'a jamais de quoi poser un SAM ou un silo
     epargneOn: P(0, 0, 1, "defense", "1 = mettre l'or de côté pour les SAM / le silo avant toute autre dépense"),
     siloVilles: P(6, 1, 40, "armes", "nombre de villes à partir duquel on veut un silo (dissuasion, riposte)"),
@@ -273,11 +283,24 @@
     if (etat.envoisLibres > 0 && !m.attaquesEnvoyees.some((a) => a.cible === null)) etat.noWildUntil = tk + 300;
     etat.envoisLibres = 0;
 
+    // qui s'échappe ? (même calcul que les nations : 1er en terres contre la médiane des 10 suivants)
+    const classes = [{ id: m.id, tuiles: m.tuiles, moi: true }, ...obs.joueurs.filter((q) => q.vivant && q.type !== "Bot")].sort((a, b) => b.tuiles - a.tuiles);
+    const champ10 = classes.slice(1, 11), med = champ10.length ? champ10[Math.ceil(champ10.length / 2) - 1].tuiles : 0;
+    const onMene = p.meneurDiplo >= 0.5 && classes[0] && classes[0].moi && med > 0 && m.tuiles >= med * p.meneurFacteur;
+    const fuyard = classes[0] && !classes[0].moi && med > 0 && classes[0].tuiles >= med * 6 ? joueurs.get(classes[0].id) : null;
+    const pasDeTrahison = p.trahisonOff >= 0.5 || onMene;
+    if (onMene && tk - (etat.lastMeneur || -1e9) >= 300) {
+      etat.lastMeneur = tk;
+      for (const q of obs.joueurs) if (q.vivant && q.type !== "Bot" && !q.allie && q.peutDemanderAlliance) {
+        actions.push({ type: "allianceDemander", joueur: q.id }); note("alliance_meneur", "on mène : une nation alliée ne bombarde pas et ne se joint pas à la meute", { cible: q.id });
+      }
+    }
     // ---- alliances reçues
     for (const id of m.demandesRecues) {
       const q = joueurs.get(id);
       if (!q) continue;
-      if (p.acceptAllies && q.troupes >= m.troupes * p.acceptAbove) { actions.push({ type: "allianceAccepter", joueur: id }); note("alliance_accepter", "plus fort que nous × " + p.acceptAbove, { cible: id }); }
+      if (onMene) { actions.push({ type: "allianceAccepter", joueur: id }); note("alliance_accepter", "on mène : toute alliance protège", { cible: id }); }
+      else if (p.acceptAllies && q.troupes >= m.troupes * p.acceptAbove) { actions.push({ type: "allianceAccepter", joueur: id }); note("alliance_accepter", "plus fort que nous × " + p.acceptAbove, { cible: id }); }
       else actions.push({ type: "allianceRefuser", joueur: id });
     }
     if (sit && (etat.mode === "consolidation" || etat.mode === "survie") && p.paixAttaquants >= 0.5 && tk - etat.lastPaix >= 100) {
@@ -297,7 +320,7 @@
       etat.lastLeader = tk;
       const lead = obs.joueurs.filter((q) => q.vivant && q.type === "Nation").sort((a, b) => b.tuiles - a.tuiles)[0];
       if (lead) {
-        if (p.leaderStrike > 0 && lead.allie && m.tuiles > lead.tuiles * p.leaderStrikeShare && m.troupes > lead.troupes * p.leaderStrike) {
+        if (!pasDeTrahison && p.leaderStrike > 0 && lead.allie && m.tuiles > lead.tuiles * p.leaderStrikeShare && m.troupes > lead.troupes * p.leaderStrike) {
           actions.push({ type: "allianceRompre", joueur: lead.id }, { type: "attaque", cible: lead.id, troupes: m.troupes * 0.5 });
           home -= m.troupes * 0.5;
           note("trahir_leader", "nos troupes ≥ leader × " + p.leaderStrike, { cible: lead.id });
@@ -359,7 +382,7 @@
         note(enferme ? "debarquement_enferme" : "debarquement", enferme ? "plus de voisin attaquable" : "routine", { troupes: dispo * frac });
         home -= dispo * frac; // supposé envoyé (l'adaptateur peut ne trouver aucune cible : différence notée au rapport)
       }
-      if (enferme && p.boxBreak > 0 && tk - etat.lastBoxBreak >= p.boxBreakEvery) {
+      if (enferme && !pasDeTrahison && p.boxBreak > 0 && tk - etat.lastBoxBreak >= p.boxBreakEvery) {
         etat.lastBoxBreak = tk;
         const allie = voisins.filter((q) => q.type !== "Bot" && q.allie).sort((a, b) => a.troupes - b.troupes)[0];
         if (allie && home >= allie.troupes * p.boxBreak) {
@@ -373,10 +396,14 @@
         const vuln = (q) => (q.troupes < q.maxTroupes * p.weakFrac ? 1 : 0);
         ennemis.sort((a, b) => vuln(b) - vuln(a) || (p.targetWeakest >= 0.5 ? a.troupes - b.troupes : b.tuiles - a.tuiles));
         const s = home - max * p.reserve;
-        const t = ennemis.find((q) => q.troupes < s * 1.2) || ennemis[0];
-        if (home >= t.troupes * 0.2 && s > 1) {
+        let t = ennemis.find((q) => q.troupes < s * 1.2) || ennemis[0];
+        const meute = p.couronneOn >= 0.5 && fuyard && fuyard.voisin && !fuyard.allie && s >= fuyard.troupes * 0.12;
+        if (meute) t = fuyard;
+        if ((meute || home >= t.troupes * 0.2) && s > 1) {
           actions.push({ type: "attaque", cible: t.id, troupes: s }); home -= s;
-          note("attaque_nation", "troupes/max ≥ " + p.trigger, { cible: t.id, troupes: s, options: ennemis.map((q) => q.id), mode });
+          if (p.cibleOn >= 0.5 && m.allies.length && tk - (etat.lastCible || -1e9) >= 100) { etat.lastCible = tk; actions.push({ type: "cibler", cible: t.id }); }
+          note(meute ? "meute_leader" : "attaque_nation", meute ? "le leader s'échappe : ≥ 12 % de ses troupes, les nations s'y joignent" : "troupes/max ≥ " + p.trigger,
+            { cible: t.id, troupes: s, options: ennemis.map((q) => q.id), mode });
         }
       } else if (ennemis.length && ratio < p.reserve && p.nibble > 0) {
         const t = ennemis.slice().sort((a, b) => a.troupes - b.troupes)[0];
