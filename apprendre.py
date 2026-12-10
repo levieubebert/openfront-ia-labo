@@ -13,6 +13,7 @@ Rien n'est supprimé ; chaque génération est écrite dans apprentissage.md.
 """
 import argparse
 import datetime
+import collections
 import glob
 import gzip
 import json
@@ -200,6 +201,72 @@ def zones_depart(c, diff, min_n=8):
     return {k: round((v + 2 * moy) / (n + 2) - moy, 3) for k, (n, v) in z.items() if n >= min_n}
 
 
+def directions(complets, champ_p, reg):
+    """Recherche guidée : pour chaque réglage, taux de victoire moyen des versions testées au-dessus / en dessous
+    de la valeur de la championne. Renvoie [(écart, réglage, sens)] trié par force de l'indice."""
+    taux = {v: s["v"] / s["n"] for v, s in complets.items()}
+    params = {v: (charger(v) or {}).get("params", {}) for v in complets}
+    out = []
+    for k, r in reg.items():
+        if k in FIXES:
+            continue
+        c0 = champ_p.get(k, r["def"]); eps = 0.02 * (r["max"] - r["min"])
+        hi = [taux[v] for v in complets if params[v].get(k, r["def"]) > c0 + eps]
+        lo = [taux[v] for v in complets if params[v].get(k, r["def"]) < c0 - eps]
+        egal = [taux[v] for v in complets if abs(params[v].get(k, r["def"]) - c0) <= eps]
+        if len(hi) >= 2 and len(egal) >= 2:
+            out.append((sum(hi) / len(hi) - sum(egal) / len(egal), k, +1))
+        if len(lo) >= 2 and len(egal) >= 2:
+            out.append((sum(lo) / len(lo) - sum(egal) / len(egal), k, -1))
+    return sorted([o for o in out if o[0] > 0.02], reverse=True)
+
+
+def guider(p, dirs, reg, n=3):
+    p, chang, vus = dict(p), {}, set()
+    for ecart, k, sens in dirs:
+        if k in vus or len(chang) >= n:
+            continue
+        vus.add(k); r = reg[k]
+        if k in BASCULES:
+            nv = 1 if sens > 0 else 0
+        else:
+            nv = max(r["min"], min(r["max"], p.get(k, r["def"]) + sens * 0.15 * (r["max"] - r["min"])))
+            nv = round(nv) if r["max"] - r["min"] > 20 else round(nv, 3)
+        if nv != p.get(k):
+            p[k] = nv; chang[k] = nv
+    return p, chang
+
+
+def profil_humain(c, donnees):
+    """Ce que fait l'utilisateur dans ses parties assistées gagnées : nombre moyen de chaque action par partie."""
+    gagnees = {r[0] for r in c.execute("SELECT id FROM parties WHERE env='navigateur' AND role='assistee' AND issue='victoire_confirmee'")}
+    if not gagnees:
+        return 0, {}
+    n = collections.Counter()
+    for g in glob.glob(os.path.join(donnees, "decisions", "*.jsonl.gz")):
+        for l in gzip.open(g, "rt", encoding="utf8"):
+            d = json.loads(l)
+            if d.get("mode") == "humain" and d["partie_id"] in gagnees:
+                n[d["action"].replace("humain:", "")] += 1
+    return len(gagnees), {k: v / len(gagnees) for k, v in n.items()}
+
+
+def imiter(p, profil):
+    """Rapproche les réglages du style gagnant de l'utilisateur (navires de guerre, débarquements, attaques)."""
+    p, chang = dict(p), {}
+    nav = profil.get("construire_Warship", 0)
+    if nav >= 5:
+        chang.update(guerreOn=1, guerreNavires=min(10, max(2, round(nav / 4))), guerreMinCommerce=1)
+    deb = profil.get("debarquement", 0)
+    if deb >= 10:
+        chang.update(boatEvery=max(40, round(p.get("boatEvery", 100) * 0.7)), boatFrac=min(0.5, round(p.get("boatFrac", 0.2) * 1.3, 3)))
+    att = profil.get("attaque_nation", 0)
+    if att >= 10:
+        chang.update(trigger=max(0.35, round(p.get("trigger", 0.55) - 0.05, 3)))
+    p.update(chang)
+    return p, chang
+
+
 def table_apprise(stats, min_n=30, min_mode=10, marge=0.03):
     """Pour chaque situation assez vue : le mode qui a le mieux réussi, s'il dépasse nettement les autres."""
     t = {}
@@ -254,6 +321,8 @@ def main():
             sh("git", "push", "-q", "origin", "HEAD:main")
         return
     reg = registre()["r"]
+    # interrupteurs (0/1) : basculés, jamais mis à une valeur intermédiaire
+    BASCULES.update(k for k, r in reg.items() if r["min"] == 0 and r["max"] == 1 and (k.endswith("On") or k.endswith("Off")))
     b = bilan(c, o.diff, "regression")
     complets = {v: s for v, s in b.items() if s["n"] >= 45 and charger(v)}
     if not complets:
@@ -291,6 +360,12 @@ def main():
     table = table_apprise(stats)
     journal.append(f"Choix du mode : {len(stats)} situations observées, {len(table)} avec un mode nettement meilleur" +
                    (" (" + ", ".join(f"{k}→{v}" for k, v in list(table.items())[:6]) + ")" if table else ""))
+    dirs = directions(complets, parent["params"], reg)
+    if dirs:
+        journal.append("Recherche guidée (réglage → sens, gain moyen observé) : " + ", ".join(f"{k} {'↑' if s_ > 0 else '↓'} {e:+.0%}" for e, k, s_ in dirs[:6]))
+    nb_h, profil = profil_humain(c, o.donnees)
+    if profil:
+        journal.append(f"Style de l'utilisateur ({nb_h} partie(s) assistée(s) gagnée(s)) : " + ", ".join(f"{k} {v:.0f}" for k, v in sorted(profil.items(), key=lambda kv: -kv[1])[:6]))
     zones = zones_depart(c, o.diff)
     if zones:
         pires = sorted(zones.items(), key=lambda kv: kv[1])[:3]; meilleures = sorted(zones.items(), key=lambda kv: -kv[1])[:3]
@@ -317,6 +392,17 @@ def main():
         else:
             p, chang, mem = muter(rng, parent, autre if croise else None, reg)
             desc = f"Génération {gen} : {champ}" + (f" × {deuxieme}" if croise else "") + " + mutation de " + ", ".join(sorted(chang))
+        # une variante suit la recherche guidée (indices tirés de toutes les versions déjà testées)
+        if i == 2 and dirs:
+            p, ch = guider(dict(parent["params"]), dirs, reg)
+            if ch:
+                chang = ch; mem = json.loads(json.dumps(parent.get("memoire") or {}))
+                desc = f"Génération {gen} : {champ} + recherche guidée : " + ", ".join(f"{k}={v}" for k, v in ch.items())
+        # une variante imite le style gagnant de l'utilisateur (ses parties assistées gagnées)
+        if i == 1 and profil:
+            p, ch = imiter(p, profil)
+            if ch:
+                chang = dict(chang); chang.update(ch); desc += f" + imitation de l'utilisateur ({nb_h} victoire(s) : " + ", ".join(f"{k}={v}" for k, v in ch.items()) + ")"
         # toutes les variantes reçoivent la carte des zones de départ ; la première essaie de l'utiliser si le parent ne le fait pas
         if zones:
             mem = dict(mem or {}); mem["zonesDepart"] = zones
