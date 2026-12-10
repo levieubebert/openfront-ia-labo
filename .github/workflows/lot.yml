@@ -71,7 +71,7 @@ jobs:
     needs: partie
     if: always()
     runs-on: ubuntu-latest
-    permissions: { contents: write }
+    permissions: { contents: write, actions: write }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -91,3 +91,7 @@ jobs:
             cd .. && git worktree remove -f donnees; sleep $((essai * 15))
           done
           exit 1
+      - name: Relancer la boucle d'apprentissage (le cron de GitHub prend souvent du retard)
+        if: always()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh workflow run apprendre.yml -R "${{ github.repository }}" || true
