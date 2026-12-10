@@ -89,7 +89,8 @@
         allie: me.isAlliedWith(q), voisin: vois.has(q.smallID()),
         // approximation navigateur (pas de canSendAllianceRequest côté page) : pas allié et pas de demande en attente
         peutDemanderAlliance: type !== "Bot" && !me.isAlliedWith(q) && !me.isRequestingAllianceWith(q),
-        villes: type !== "Bot" ? q.units("City").length : 0 });
+        villes: type !== "Bot" ? q.units("City").length : 0,
+        interceptions: type !== "Bot" ? q.units("SAM Launcher").filter((u) => !u.isUnderConstruction()).reduce((s, u) => s + u.level(), 0) : 0 });
     }
     const types = ["City", "Port", "Factory", "Defense Post", "Missile Silo", "SAM Launcher", "Warship", "Atom Bomb", "Hydrogen Bomb"];
     // zone de mer (cases de 60×60) où passent le plus de bateaux de commerce ennemis (même règle que le simulateur)
@@ -103,13 +104,20 @@
       }
       for (const c of cases.values()) if (!commerce || c.n > commerce.n) commerce = c;
     } catch (e) { commerce = null; }
-    let bombesRecues = 0;
+    let bombesRecues = 0; const bombardiers = new Set();
     try {
       for (const u of g.units("Atom Bomb", "Hydrogen Bomb", "MIRV Warhead")) {
         const t = typeof u.targetTile === "function" ? u.targetTile() : undefined;
-        if (u.owner() !== me && t !== undefined && g.owner(t) === me) bombesRecues++;
+        if (u.owner() !== me && t !== undefined && g.owner(t) === me) { bombesRecues++; bombardiers.add(u.owner().id()); }
       }
     } catch (e) { bombesRecues = 0; }
+    let niveauxSilos = 0, lancementsPrets = 0;
+    try {
+      for (const u of me.units("Missile Silo")) {
+        if (u.isUnderConstruction()) continue;
+        niveauxSilos += u.level(); lancementsPrets += Math.max(0, u.level() - u.missileTimerQueue().length);
+      }
+    } catch (e) { niveauxSilos = lancementsPrets = 0; }
     const couts = Object.fromEntries((await me.buildables(undefined, types)).map((b) => [b.type, Number(b.cost)]));
     const sidVersId = (sid) => { const q = g.playerBySmallID(sid); return q && q.isPlayer && q.isPlayer() ? q.id() : null; };
     return {
@@ -119,6 +127,7 @@
         or: Number(me.gold()), villes: me.units("City").length, ports: me.units("Port").length, usines: me.units("Factory").length,
         silos: me.units("Missile Silo").length, postes: me.units("Defense Post").length, cotier,
         sams: me.units("SAM Launcher").length, bombesRecues, navires: me.units("Warship").length,
+        bombardiers: [...bombardiers], niveauxSilos, lancementsPrets,
         niveauxVilles: me.units("City").reduce((s, u) => s + u.level(), 0), niveauxSam: me.units("SAM Launcher").reduce((s, u) => s + u.level(), 0),
         attaquesRecues: me.incomingAttacks().map((a) => ({ de: sidVersId(a.attackerID), troupes: a.troops })),
         attaquesEnvoyees: me.outgoingAttacks().map((a) => ({ cible: a.targetID ? sidVersId(a.targetID) : null, troupes: a.troops })),
@@ -245,8 +254,17 @@
       case "patrouille": { const ids = me.units("Warship").map((u) => u.id()); if (ids.length) emettre("warship", ids, a.cible); break; }
       case "ameliorer": for (const u of [a.unite, ...(a.sinon || [])]) if (await ameliorer(g, me, u)) break; break;
       case "bombe": {
-        const villes = g.player(a.cible).units("City");
-        if (villes.length) { const t = villes[Math.floor(a.choix * villes.length)].tile(); const [res] = await me.buildables(t, [a.unite]); if (res && res.canBuild !== false) emettre("build", a.unite, t); }
+        const cible = g.player(a.cible); let t;
+        if (a.sur === "sam") {   // intercepteurs du plus fort niveau d'abord
+          const sams = cible.units("SAM Launcher").sort((x, y) => y.level() - x.level());
+          if (sams.length) t = sams[(a.index || 0) % sams.length].tile();
+        }
+        if (t === undefined) {
+          const villes = cible.units("City");
+          if (a.sur === "ville") villes.sort((x, y) => y.level() - x.level());   // riposte : la plus grosse ville d'abord
+          if (villes.length) t = a.sur === "ville" ? villes[(a.index || 0) % villes.length].tile() : villes[Math.floor(a.choix * villes.length)].tile();
+        }
+        if (t !== undefined) { const [res] = await me.buildables(t, [a.unite]); if (res && res.canBuild !== false) emettre("build", a.unite, t); }
         break;
       }
     }

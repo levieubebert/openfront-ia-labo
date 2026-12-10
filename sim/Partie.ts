@@ -166,6 +166,7 @@ export async function jouer(o: Options) {
       id: q.id(), type: TYPE(q), vivant: q.isAlive(), troupes: q.troops(), maxTroupes: game.config().maxTroops(q), tuiles: q.numTilesOwned(),
       allie: me.isAlliedWith(q), voisin: vois.has(q.id()), peutDemanderAlliance: q.type() !== PlayerType.Bot ? !!me.canSendAllianceRequest(q) : false,
       villes: q.type() !== PlayerType.Bot ? q.unitCount(UnitType.City) : 0,
+      interceptions: q.type() !== PlayerType.Bot ? q.units(UnitType.SAMLauncher).filter((u) => !u.isUnderConstruction()).reduce((s, u) => s + u.level(), 0) : 0,
     }));
     return {
       graine: o.graine, tick: game.ticks(), terres: L, terreLibreVoisine: libre,
@@ -177,6 +178,11 @@ export async function jouer(o: Options) {
         navires: me.units(UnitType.Warship).length,
         niveauxVilles: me.units(UnitType.City).reduce((s, x) => s + x.level(), 0),
         niveauxSam: me.units(UnitType.SAMLauncher).reduce((s, x) => s + x.level(), 0),
+        bombardiers: [...new Set(game.units(UnitType.AtomBomb, UnitType.HydrogenBomb, UnitType.MIRVWarhead)
+          .filter((u) => u.owner() !== me && u.targetTile() !== undefined && game.owner(u.targetTile()!) === me).map((u) => u.owner().id()))],
+        niveauxSilos: me.units(UnitType.MissileSilo).filter((u) => !u.isUnderConstruction()).reduce((s, u) => s + u.level(), 0),
+        lancementsPrets: me.units(UnitType.MissileSilo).filter((u) => u.isActive() && !u.isUnderConstruction())
+          .reduce((s, u) => s + Math.max(0, u.level() - u.missileTimerQueue().length), 0),
         bombesRecues: game.units(UnitType.AtomBomb, UnitType.HydrogenBomb, UnitType.MIRVWarhead)
           .filter((u) => u.owner() !== me && u.targetTile() !== undefined && game.owner(u.targetTile()!) === me).length,
         attaquesRecues: me.incomingAttacks().map((a) => ({ de: a.attacker().isPlayer() ? a.attacker().id() : null, troupes: a.troops() })),
@@ -281,8 +287,18 @@ export async function jouer(o: Options) {
       case "patrouille": { const ids = me.units(UnitType.Warship).map((x) => x.id()); if (ids.length) send({ type: "move_warship", unitIds: ids, tile: a.cible }); break; }
       case "ameliorer": for (const u of [a.unite, ...(a.sinon ?? [])]) if (ameliorer(UNITE[u])) break; break;
       case "bombe": {
-        const cible = game.player(a.cible); const villes = cible.units(UnitType.City);
-        if (villes.length) { const t = villes[Math.floor(a.choix * villes.length)].tile(); if (me.canBuild(UNITE[a.unite], t) !== false) send({ type: "build_unit", unit: UNITE[a.unite], tile: t }); }
+        const cible = game.player(a.cible);
+        let t: number | undefined;
+        if (a.sur === "sam") {   // intercepteurs du plus fort niveau d'abord
+          const sams = cible.units(UnitType.SAMLauncher).sort((x, y) => y.level() - x.level());
+          if (sams.length) t = sams[(a.index ?? 0) % sams.length].tile();
+        }
+        if (t === undefined) {
+          const villes = cible.units(UnitType.City);
+          if (a.sur === "ville") villes.sort((x, y) => y.level() - x.level());   // riposte : la plus grosse ville d'abord
+          if (villes.length) t = a.sur === "ville" ? villes[(a.index ?? 0) % villes.length].tile() : villes[Math.floor(a.choix * villes.length)].tile();
+        }
+        if (t !== undefined && me.canBuild(UNITE[a.unite], t) !== false) send({ type: "build_unit", unit: UNITE[a.unite], tile: t });
         break;
       }
     }

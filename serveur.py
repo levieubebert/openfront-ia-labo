@@ -14,7 +14,7 @@ import sqlite3
 import sys
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -132,6 +132,31 @@ def ligne(r):
 
 # ---------------------------------------------------------------- mise en commun automatique (mémoire GitHub <-> PC)
 VERROU_COMMUN = threading.Lock()
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path:   # lancé avec -I : cloud.py doit rester importable
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+
+def surveiller_mise_en_commun():
+    """Toutes les 15 min : clôt les parties navigateur abandonnées (onglet fermé, plus rien depuis 2 h) et
+    renvoie sur GitHub tout ce qui a changé depuis la dernière mise en commun réussie (rattrape les échecs réseau)."""
+    while True:
+        time.sleep(900)
+        try:
+            c = connexion()
+            lim = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat(timespec="seconds")
+            for (pid,) in c.execute("""SELECT p.id FROM parties p WHERE p.env='navigateur' AND p.issue='en_cours'
+                                       AND COALESCE((SELECT MAX(d.cree) FROM decisions d WHERE d.partie_id=p.id), p.debut) < ?""", (lim,)).fetchall():
+                c.execute("UPDATE parties SET issue='interrompue', resultat='interrompue', cause_fin='onglet fermé (plus de nouvelles depuis 2 h)', fin=? WHERE id=?", (maintenant(), pid))
+            c.commit()
+            der = (c.execute("SELECT valeur FROM systeme WHERE cle='derniere_mise_en_commun'").fetchone() or [""])[0]
+            nouveau = c.execute("""SELECT 1 FROM parties WHERE env='navigateur' AND COALESCE(fin, debut, '') > ? LIMIT 1""", (der,)).fetchone()
+            c.close()
+            if nouveau:
+                mise_en_commun()
+        except BaseException as e:
+            print("surveillance mise en commun :", e, flush=True)
+
+
 def mise_en_commun():
     if not VERROU_COMMUN.acquire(blocking=False):
         return
@@ -420,6 +445,7 @@ if __name__ == "__main__":
     initialiser()
     print("sauvegarde de départ :", sauvegarder(), flush=True)
     threading.Thread(target=boucle_sauvegarde, daemon=True).start()
+    threading.Thread(target=surveiller_mise_en_commun, daemon=True).start()
     print(f"Serveur IA OpenFront sur http://127.0.0.1:{port}", flush=True)
     class Serveur(ThreadingHTTPServer):
         allow_reuse_address = False   # sous Windows, sinon un 2e programme peut écouter le même port sans erreur

@@ -104,6 +104,12 @@
     guerreNavires: P(2, 0, 10, "naval", "nombre de navires de guerre voulus"),
     guerreMinCommerce: P(2, 1, 20, "naval", "bateaux de commerce ennemis minimum dans la zone pour y aller"),
     guerreEvery: P(200, 50, 2000, "naval", "ticks entre deux déplacements de la patrouille vers la zone la plus fréquentée"),
+    // riposte nucléaire — idée de l'utilisateur : qui nous bombarde reçoit la plus grosse salve possible,
+    // en saturant ses intercepteurs (n SAM prêts → n bombes A sur les SAM, puis la bombe H passe)
+    riposteOn: P(0, 0, 1, "armes", "1 = riposte nucléaire maximale contre qui nous envoie une bombe"),
+    riposteGarde: P(0.15, 0, 0.6, "armes", "part de l'or gardée pour ne pas mourir (SAM, défense)"),
+    riposteDelai: P(15, 0, 200, "armes", "ticks entre la salve anti-SAM et la bombe H"),
+    riposteDuree: P(3000, 300, 20000, "armes", "ticks pendant lesquels on poursuit la riposte (en épargnant l'or)"),
     // changement de stratégie en cours de partie (désactivé en v0/v1 : modeOn = 0)
     modeOn: P(0, 0, 1, "changement", "1 = changer de stratégie selon la situation (modes définis dans la mémoire de la version)"),
     coalAtk: P(2, 1, 6, "changement", "coalition : au moins ce nombre de nations nous attaquent en même temps"),
@@ -181,7 +187,7 @@
   function etatInitial() {
     return { lastAtk: -1e9, lastBuild: -1e9, lastBoat: -1e9, noWildUntil: -1, lastAsk: -1e9, lastLeader: -1e9,
       lastExtend: -1e9, lastNuke: -1e9, lastBoxBreak: -1e9, lastDefPost: -1e9, lastSam: -1e9, envoisLibres: 0,
-      mode: "expansion", modeDepuis: 0, histPart: [], lastPaix: -1e9, lastGuerre: -1e9, lastPatrouille: -1e9 };
+      mode: "expansion", modeDepuis: 0, histPart: [], lastPaix: -1e9, lastGuerre: -1e9, lastPatrouille: -1e9, riposte: null };
   }
 
   // memoire (facultative, figée pendant la partie pour la reproductibilité) :
@@ -371,8 +377,49 @@
       }
     }
 
+    // ---- riposte nucléaire
+    if (p.riposteOn >= 0.5) {
+      const tireurs = m.bombardiers || [];
+      if (tireurs.length && (!etat.riposte || (etat.riposte.phase === "fini" && tk - etat.riposte.depuis > p.riposteDuree))) {
+        etat.riposte = { cible: tireurs[0], depuis: tk, phase: "prep", tSam: 0 };
+        note("riposte", "bombe reçue de " + tireurs[0] + " : riposte maximale", { cible: tireurs[0] });
+      }
+      const rp = etat.riposte;
+      const ennemi = rp && obs.joueurs.find((j) => j.id === rp.cible);
+      if (rp && (!ennemi || !ennemi.vivant || ennemi.allie || tk - rp.depuis > p.riposteDuree)) etat.riposte = null;
+      else if (rp && rp.phase !== "fini") {
+        const cA = obs.couts.AtomBomb, cH = obs.couts.HydrogenBomb, cSilo = obs.couts.MissileSilo;
+        const budget = m.or * (1 - p.riposteGarde);
+        const nS = ennemi.interceptions || 0, pret = m.lancementsPrets || 0, capa = m.niveauxSilos || 0;
+        const tirer = (unite, sur, n, i0 = 0) => { for (let i = 0; i < n; i++) actions.push({ type: "bombe", unite, cible: ennemi.id, sur, index: i0 + i, choix: R() }); };
+        // assez de rampes pour la salve : n intercepteurs → n + 1 lancements simultanés
+        if (capa < nS + 1 && m.or >= cSilo && rp.phase === "prep") {
+          if (!m.silos) { actions.push({ type: "construire", unite: "Missile Silo", place: p.coeurOn >= 0.5 ? "coeur" : undefined }); note("riposte_silo", "silo pour riposter"); }
+          else if (capa > 0 && budget - cSilo >= (nS + 1) * cA) { actions.push({ type: "ameliorer", unite: "Missile Silo" }); note("riposte_silo", "silo empilé : " + capa + "/" + (nS + 1) + " lancements"); }
+        }
+        if (rp.phase === "prep" && pret > 0) {
+          if (nS === 0 && budget >= cA) {
+            const nH = Math.min(pret, Math.floor(budget / cH)), nA = Math.min(pret - nH, Math.floor((budget - nH * cH) / cA));
+            tirer("Hydrogen Bomb", "ville", nH); tirer("Atom Bomb", "ville", nA, nH);
+            rp.phase = "fini"; note("riposte_salve", nH + " bombe(s) H + " + nA + " bombe(s) A, aucun intercepteur", { cible: ennemi.id });
+          } else if (nS > 0 && pret >= nS && budget >= nS * cA + cH) {
+            tirer("Atom Bomb", "sam", nS); rp.phase = "h"; rp.tSam = tk;
+            note("riposte_anti_sam", nS + " bombe(s) A sur ses " + nS + " intercepteur(s), la H suit", { cible: ennemi.id });
+          } else if (nS > 0 && pret >= nS + 1 && budget >= (nS + 1) * cA) {
+            const nA = Math.min(pret, Math.floor(budget / cA));
+            tirer("Atom Bomb", "sam", nS); tirer("Atom Bomb", "ville", nA - nS);
+            rp.phase = "fini"; note("riposte_salve", nA + " bombes A dont " + nS + " sur ses intercepteurs", { cible: ennemi.id });
+          }
+        } else if (rp.phase === "h" && tk - rp.tSam >= p.riposteDelai && pret > 0) {
+          if (budget >= cH) {
+            const nH = Math.min(pret, Math.floor(budget / cH));
+            tirer("Hydrogen Bomb", "ville", nH); rp.phase = "fini"; note("riposte_h", nH + " bombe(s) H après la salve anti-SAM", { cible: ennemi.id });
+          } else if (tk - rp.tSam > 600) rp.phase = "fini";
+        }
+      }
+    }
     // ---- bombes sur le leader
-    if (p.nukeLeader >= 0.5 && tk - etat.lastNuke >= p.nukeEvery) {
+    if (!(etat.riposte && etat.riposte.phase !== "fini") && p.nukeLeader >= 0.5 && tk - etat.lastNuke >= p.nukeEvery) {
       etat.lastNuke = tk;
       const lead = obs.joueurs.filter((q) => q.vivant && q.type !== "Bot").sort((a, b) => b.tuiles - a.tuiles)[0];
       if (lead && lead.tuiles > obs.terres * p.nukeShare && lead.tuiles > m.tuiles && !lead.allie) {
