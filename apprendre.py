@@ -225,6 +225,19 @@ def main():
         return
     reg_graines = [r[0] for r in c.execute("SELECT graine FROM departs_reserves WHERE groupe='regression' ORDER BY graine")]
     ined_graines = [r[0] for r in c.execute("SELECT graine FROM departs_reserves WHERE groupe='inedit' ORDER BY graine")][:50]
+    # versions mises de côté pour laisser passer les prioritaires : relancées dès que GitHub est libre
+    f_rel = os.path.join(ICI, "a_relancer.txt")
+    if os.path.exists(f_rel):
+        noms = [l.strip() for l in open(f_rel, encoding="utf8") if l.strip()]
+        faits = bilan(c, o.diff, "regression")
+        for v in noms:
+            if charger(v) and faits.get(v, {"n": 0})["n"] < 45:
+                dispatch(reg_graines, o.diff, v, "essai-e3", "regression", o.essai)
+        if not o.essai:
+            sh("git", "rm", "-q", "a_relancer.txt")
+            sh("git", "commit", "-q", "-m", "Relance des versions mises de côté : " + ", ".join(noms))
+            sh("git", "push", "-q", "origin", "HEAD:main")
+        return
     reg = registre()["r"]
     b = bilan(c, o.diff, "regression")
     complets = {v: s for v, s in b.items() if s["n"] >= 45 and charger(v)}
