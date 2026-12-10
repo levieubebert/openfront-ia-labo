@@ -26,237 +26,258 @@
 "github-48587600212.jsonl.gz",
 "github-48587675785.jsonl.gz",
 "github-48588721905.jsonl.gz",
-"github-48597690206.jsonl.gz"
+"github-48597690206.jsonl.gz",
+"github-48612781231.jsonl.gz",
+"github-48612789802.jsonl.gz",
+"github-48612797000.jsonl.gz",
+"github-48612802444.jsonl.gz",
+"github-48612808652.jsonl.gz",
+"github-48612814279.jsonl.gz",
+"github-48612819271.jsonl.gz",
+"github-48615640411.jsonl.gz",
+"github-48615689860.jsonl.gz",
+"github-48615741107.jsonl.gz",
+"github-48616084037.jsonl.gz",
+"github-48616139278.jsonl.gz",
+"github-48616938461.jsonl.gz"
 ],
 "stats": {
 "a0P0c0t0N": {
 "expansion": [
-26085,
-10545.2
+43520,
+18736.7
 ],
 "survie": [
-2139,
-598.9
+3273,
+927.8
 ],
 "consolidation": [
-371,
-177.8
+2848,
+1304.9
 ]
 },
 "a0P0c0t0L": {
 "expansion": [
-3333,
-2104.9
+6251,
+4032.1
 ],
 "survie": [
-18,
-11.3
+26,
+16.1
 ],
 "consolidation": [
-50,
-27.8
+118,
+72.5
 ]
 },
 "a2P1c0t0L": {
 "consolidation": [
-124,
-60.7
+186,
+94.2
 ],
 "survie": [
-2,
-1.2
+3,
+2.2
+],
+"expansion": [
+5,
+2.8
 ]
 },
 "a1P0c0t0L": {
 "consolidation": [
-32,
-19.1
+57,
+36.1
 ],
 "expansion": [
-483,
-285.4
+811,
+492.1
 ],
 "survie": [
-3,
-1.8
+4,
+2.4
 ]
 },
 "a1P1c0t0L": {
 "expansion": [
-105,
-61.8
+165,
+101.6
+],
+"survie": [
+2,
+0.6
 ]
 },
 "a2P0c0t0N": {
 "consolidation": [
-958,
-475.0
+1649,
+866.9
 ],
 "survie": [
-51,
-28.4
+126,
+64.5
 ],
 "expansion": [
-39,
-14.8
+66,
+30.3
 ]
 },
 "a1P1c0t0N": {
 "expansion": [
-920,
-263.2
+1406,
+423.1
 ],
 "survie": [
-211,
-49.2
+320,
+77.8
 ],
 "consolidation": [
-44,
-14.6
+123,
+34.7
 ]
 },
 "a1P2c0t0N": {
 "survie": [
-3667,
-768.1
+5544,
+1173.2
 ]
 },
 "a1P0c0t0N": {
 "expansion": [
-4201,
-1845.7
+7120,
+3340.8
 ],
 "survie": [
-225,
-60.6
+325,
+91.7
 ],
 "consolidation": [
-422,
-200.3
+946,
+457.9
 ]
 },
 "a2P1c0t0N": {
 "consolidation": [
-824,
-277.8
+1209,
+439.4
 ],
 "survie": [
-100,
-29.9
+144,
+42.5
 ],
 "expansion": [
-30,
-8.7
+36,
+11.7
 ]
 },
 "a2P2c0t0N": {
 "survie": [
-705,
-127.5
+1009,
+188.2
 ]
 },
 "a2P1c1t0N": {
 "consolidation": [
-79,
-7.8
+119,
+13.3
 ],
 "expansion": [
-5,
-0.9
+7,
+1.3
 ],
 "survie": [
-22,
-3.3
+44,
+6.8
 ]
 },
 "a1P1c1t0N": {
 "consolidation": [
-3,
+6,
 0.0
 ],
 "expansion": [
-180,
-25.6
+298,
+40.7
 ],
 "survie": [
-56,
-8.7
+84,
+11.2
 ]
 },
 "a1P0c1t0N": {
 "expansion": [
-282,
-43.0
+519,
+83.8
 ],
 "survie": [
-44,
-4.8
+73,
+10.6
 ],
 "consolidation": [
-20,
-1.8
+41,
+5.6
 ]
 },
 "a0P0c1t0N": {
 "expansion": [
-1466,
-326.5
+2265,
+513.7
 ],
 "survie": [
-278,
-59.8
+455,
+104.1
 ],
 "consolidation": [
-10,
-2.7
+121,
+27.4
 ]
 },
 "a0P0c0t1N": {
 "expansion": [
-3465,
-1374.0
+25161,
+11079.5
 ],
 "survie": [
-172,
-42.1
+315,
+79.9
 ],
 "consolidation": [
-32,
-14.6
+349,
+190.0
 ]
 },
 "a0P0c0t1L": {
 "expansion": [
-2752,
-1769.0
+6258,
+3937.7
 ],
 "consolidation": [
-45,
-26.6
+73,
+45.6
 ],
 "survie": [
-4,
+5,
 1.8
 ]
 },
 "a1P0c0t1L": {
 "expansion": [
-708,
-432.5
+1161,
+720.9
 ],
 "consolidation": [
-45,
-26.8
+72,
+44.6
 ],
 "survie": [
-3,
-1.8
+4,
+2.8
 ]
 },
 "a2P0c0t1L": {
 "consolidation": [
-104,
-58.3
+186,
+113.1
 ],
 "expansion": [
 4,
@@ -265,82 +286,86 @@
 },
 "a0P0c0t2L": {
 "expansion": [
-4376,
-2587.4
+7818,
+4676.4
 ],
 "survie": [
-8,
-2.8
+12,
+3.7
 ],
 "consolidation": [
-42,
-14.8
+82,
+30.8
 ],
 "assaut": [
-3369,
-1994.9
+6385,
+3667.9
 ]
 },
 "a0P0c0t3L": {
 "assaut": [
-1564,
-765.2
+2664,
+1333.9
 ],
 "expansion": [
-172,
-95.1
+350,
+192.6
 ],
 "survie": [
-3,
-0.6
+5,
+1.2
 ],
 "consolidation": [
-6,
-0.6
+11,
+3.5
 ]
 },
 "a1P2c1t0N": {
 "survie": [
-650,
-70.6
+1040,
+109.4
+],
+"expansion": [
+1,
+0.6
 ]
 },
 "a1P1c0t1N": {
 "expansion": [
-199,
-54.2
+349,
+100.8
 ],
 "survie": [
-24,
-2.7
+36,
+5.1
 ],
 "consolidation": [
-11,
-4.2
+30,
+7.7
 ]
 },
 "a1P0c0t1N": {
 "expansion": [
-661,
-289.2
+1298,
+576.8
 ],
 "consolidation": [
-38,
-18.6
+143,
+64.6
 ],
 "survie": [
-19,
-6.3
+28,
+9.4
 ]
 },
 "a0P0c1t3L": {
 "assaut": [
-119,
-67.2
+205,
+119.4
 ],
 "expansion": [
-21,
-11.2
+29,
+17.2
 ],
 "survie": [
 9,
@@ -353,33 +378,53 @@
 },
 "a0P0c2t3L": {
 "survie": [
-36,
-20.4
+89,
+48.6
+],
+"assaut": [
+17,
+16.4
 ]
 },
 "a1P0c2t3L": {
 "survie": [
-29,
-15.0
+66,
+36.3
+],
+"expansion": [
+16,
+13.1
+],
+"consolidation": [
+1,
+0.4
 ]
 },
 "a2P0c2t3L": {
 "survie": [
-58,
-33.2
+92,
+54.0
+],
+"consolidation": [
+5,
+3.5
+],
+"expansion": [
+1,
+0.4
 ]
 },
 "a2P0c1t3L": {
 "consolidation": [
-86,
-44.4
+123,
+66.2
 ],
 "expansion": [
-4,
-2.0
+8,
+5.6
 ],
 "survie": [
-4,
+5,
 2.2
 ],
 "assaut": [
@@ -389,16 +434,16 @@
 },
 "a2P1c1t3L": {
 "consolidation": [
-187,
-86.0
+301,
+128.6
 ],
 "expansion": [
-20,
-8.1
+24,
+11.1
 ],
 "survie": [
-11,
-5.6
+30,
+11.8
 ],
 "assaut": [
 2,
@@ -407,504 +452,600 @@
 },
 "a1P0c0t3L": {
 "expansion": [
-538,
-256.7
+873,
+430.2
 ],
 "assaut": [
-17,
-9.0
+30,
+16.8
 ],
 "consolidation": [
-20,
-11.9
+72,
+36.6
 ],
 "survie": [
-6,
+7,
 1.5
 ]
 },
 "a1P0c1t3L": {
 "expansion": [
-147,
-78.2
+277,
+153.5
 ],
 "assaut": [
-5,
-4.1
+9,
+7.3
 ],
 "consolidation": [
-6,
-3.0
+11,
+5.2
 ],
 "survie": [
-1,
-0.4
+4,
+1.4
 ]
 },
 "a0P0c2t2L": {
 "survie": [
-156,
-66.1
+294,
+147.5
+],
+"assaut": [
+4,
+3.2
+],
+"expansion": [
+15,
+10.7
 ]
 },
 "a1P0c2t2L": {
 "survie": [
-162,
-74.3
+348,
+165.9
+],
+"expansion": [
+36,
+20.4
+],
+"assaut": [
+1,
+0.6
+],
+"consolidation": [
+4,
+1.7
 ]
 },
 "a2P0c2t2L": {
 "survie": [
-277,
-108.7
-]
-},
-"a2P0c1t2L": {
+461,
+186.3
+],
 "consolidation": [
-200,
-91.9
+22,
+12.4
 ],
 "expansion": [
-9,
-4.6
-],
-"survie": [
-16,
-7.6
-]
-},
-"a2P1c1t2L": {
-"consolidation": [
-357,
-108.0
-],
-"survie": [
-34,
-11.2
-],
-"expansion": [
-11,
-4.8
-],
-"assaut": [
-4,
-2.0
-]
-},
-"a2P1c2t2L": {
-"survie": [
-546,
-156.7
-]
-},
-"a1P1c2t2N": {
-"survie": [
-154,
-32.6
-]
-},
-"a0P0c2t2N": {
-"survie": [
-369,
-153.0
-]
-},
-"a0P0c1t2N": {
-"expansion": [
-336,
-151.6
-],
-"consolidation": [
-7,
-4.8
-],
-"survie": [
-19,
-4.0
-]
-},
-"a0P0c0t2N": {
-"expansion": [
-2792,
-1095.5
-],
-"survie": [
-34,
-7.1
-],
-"assaut": [
-1,
-1.0
-],
-"consolidation": [
-17,
-7.1
-]
-},
-"a1P0c0t2N": {
-"expansion": [
-312,
-145.8
-],
-"consolidation": [
-20,
-9.9
-],
-"survie": [
-5,
-2.0
-]
-},
-"a2P0c0t2N": {
-"consolidation": [
-31,
-12.5
-]
-},
-"a1P0c0t2L": {
-"expansion": [
-952,
-465.0
-],
-"consolidation": [
-74,
-34.6
-],
-"survie": [
-6,
-2.9
-],
-"assaut": [
-26,
-13.0
-]
-},
-"a1P1c1t2L": {
-"consolidation": [
-113,
-42.8
-],
-"survie": [
-9,
-1.4
-],
-"expansion": [
-17,
-6.9
-],
-"assaut": [
-2,
-0.0
-]
-},
-"a1P0c1t2L": {
-"expansion": [
-323,
-161.8
-],
-"assaut": [
-11,
-6.0
-],
-"consolidation": [
-27,
-13.2
-],
-"survie": [
 2,
 0.6
 ]
 },
-"a2P1c0t2L": {
+"a2P0c1t2L": {
 "consolidation": [
-168,
-46.1
+330,
+153.1
 ],
 "expansion": [
-13,
-4.2
-],
-"assaut": [
-4,
-1.0
+17,
+7.9
 ],
 "survie": [
-22,
+19,
+8.6
+],
+"assaut": [
+1,
+0.0
+]
+},
+"a2P1c1t2L": {
+"consolidation": [
+594,
+183.1
+],
+"survie": [
+53,
+17.0
+],
+"expansion": [
+49,
+23.8
+],
+"assaut": [
+6,
+3.0
+]
+},
+"a2P1c2t2L": {
+"survie": [
+945,
+286.0
+],
+"consolidation": [
+40,
+15.0
+],
+"expansion": [
+1,
+0.4
+]
+},
+"a1P1c2t2N": {
+"survie": [
+303,
+62.5
+],
+"expansion": [
+5,
+2.0
+],
+"consolidation": [
+1,
+0.0
+]
+},
+"a0P0c2t2N": {
+"survie": [
+660,
+263.2
+],
+"expansion": [
+11,
+9.2
+]
+},
+"a0P0c1t2N": {
+"expansion": [
+559,
+238.4
+],
+"consolidation": [
+8,
+5.2
+],
+"survie": [
+26,
 4.4
+]
+},
+"a0P0c0t2N": {
+"expansion": [
+12949,
+4942.6
+],
+"survie": [
+58,
+10.8
+],
+"assaut": [
+1,
+1.0
+],
+"consolidation": [
+26,
+10.1
+]
+},
+"a1P0c0t2N": {
+"expansion": [
+509,
+259.9
+],
+"consolidation": [
+32,
+14.0
+],
+"survie": [
+8,
+2.8
+]
+},
+"a2P0c0t2N": {
+"consolidation": [
+49,
+22.9
+],
+"expansion": [
+1,
+0.0
+]
+},
+"a1P0c0t2L": {
+"expansion": [
+1458,
+726.2
+],
+"consolidation": [
+281,
+118.6
+],
+"survie": [
+15,
+6.7
+],
+"assaut": [
+46,
+21.9
+]
+},
+"a1P1c1t2L": {
+"consolidation": [
+193,
+69.9
+],
+"survie": [
+17,
+3.4
+],
+"expansion": [
+26,
+7.9
+],
+"assaut": [
+5,
+1.0
+]
+},
+"a1P0c1t2L": {
+"expansion": [
+575,
+300.3
+],
+"assaut": [
+33,
+16.4
+],
+"consolidation": [
+44,
+21.6
+],
+"survie": [
+7,
+4.0
+]
+},
+"a2P1c0t2L": {
+"consolidation": [
+320,
+98.4
+],
+"expansion": [
+38,
+12.3
+],
+"assaut": [
+5,
+1.6
+],
+"survie": [
+39,
+6.7
 ]
 },
 "a1P2c1t2L": {
 "survie": [
-59,
-14.8
+97,
+26.4
 ]
 },
 "a2P1c0t3L": {
 "expansion": [
-13,
-5.3
+19,
+6.9
 ],
 "consolidation": [
-173,
-79.3
+289,
+121.0
 ],
 "survie": [
-7,
-1.8
+15,
+3.9
 ],
 "assaut": [
-3,
-1.6
+5,
+2.6
 ]
 },
 "a1P1c2t2L": {
 "survie": [
-93,
-24.1
+183,
+46.5
+],
+"consolidation": [
+7,
+2.8
+],
+"assaut": [
+1,
+0.0
 ]
 },
 "a2P2c1t2L": {
 "survie": [
-124,
-27.9
+193,
+47.2
 ]
 },
 "a2P1c2t2N": {
 "survie": [
-63,
-20.6
+108,
+34.6
 ]
 },
 "a1P0c2t2N": {
 "survie": [
-264,
-97.9
+398,
+134.0
+],
+"expansion": [
+7,
+5.0
 ]
 },
 "a1P1c1t2N": {
 "expansion": [
-63,
-14.5
+120,
+27.7
 ],
 "survie": [
-1,
-0.0
+7,
+1.0
 ],
 "consolidation": [
-3,
+4,
 1.0
 ]
 },
 "a0P0c1t2L": {
 "assaut": [
-141,
-69.7
+269,
+138.5
 ],
 "expansion": [
-195,
-97.9
+356,
+199.1
 ],
 "consolidation": [
-19,
-7.0
+24,
+9.6
 ],
 "survie": [
-5,
-0.6
+12,
+5.4
 ]
 },
 "a2P2c2t2L": {
 "survie": [
-110,
-24.8
+213,
+44.9
 ]
 },
 "a2P0c0t0L": {
 "consolidation": [
-117,
-66.2
+184,
+108.7
 ],
 "expansion": [
-4,
-1.2
+7,
+2.4
 ]
 },
 "a1P1c0t2L": {
 "consolidation": [
-341,
-99.4
+554,
+171.1
 ],
 "expansion": [
-34,
-14.3
+64,
+26.9
 ],
 "survie": [
-11,
-2.3
+20,
+5.3
 ],
 "assaut": [
-11,
-6.2
+28,
+11.1
 ]
 },
 "a2P0c0t2L": {
 "consolidation": [
-233,
-95.1
+427,
+167.6
 ],
 "survie": [
-8,
-4.8
+18,
+7.3
 ],
 "expansion": [
-11,
-3.7
+17,
+5.6
 ],
 "assaut": [
-4,
-0.0
+5,
+1.0
 ]
 },
 "a1P0c2t1N": {
 "survie": [
-237,
-75.7
+386,
+111.9
+],
+"expansion": [
+4,
+1.2
 ]
 },
 "a0P0c2t1N": {
 "survie": [
-500,
-155.2
+848,
+261.4
+],
+"expansion": [
+15,
+5.2
 ]
 },
 "a1P0c1t1N": {
 "expansion": [
-176,
-63.0
+336,
+116.3
 ],
 "consolidation": [
-8,
-1.2
+17,
+2.8
 ],
 "survie": [
-18,
-5.9
+22,
+7.1
 ]
 },
 "a1P1c1t1N": {
 "expansion": [
-119,
-21.0
+178,
+30.9
 ],
 "survie": [
-18,
-1.3
+30,
+3.1
 ],
 "consolidation": [
-8,
+11,
 2.5
 ]
 },
 "a0P0c1t1N": {
 "expansion": [
-478,
-159.3
+784,
+273.7
 ],
 "survie": [
-56,
-16.1
+91,
+24.7
 ],
 "consolidation": [
-2,
-1.2
+4,
+2.4
 ]
 },
 "a2P2c1t1N": {
 "survie": [
-30,
-2.7
+57,
+5.7
+],
+"consolidation": [
+2,
+0.0
 ]
 },
 "a2P1c1t1N": {
 "consolidation": [
-43,
-8.7
+66,
+12.0
 ],
 "survie": [
-3,
+6,
 0.4
+],
+"expansion": [
+1,
+0.3
 ]
 },
 "a1P2c0t1N": {
 "survie": [
-348,
-57.0
+629,
+101.6
 ]
 },
 "a2P1c0t1N": {
 "consolidation": [
-128,
-35.0
+210,
+62.7
 ],
 "survie": [
-7,
+10,
 0.6
 ],
 "expansion": [
-4,
+6,
 1.5
 ]
 },
 "a2P2c0t1N": {
 "survie": [
-90,
-9.8
+133,
+17.2
 ]
 },
 "a2P2c0t2L": {
 "survie": [
-85,
-14.1
+137,
+22.0
 ]
 },
 "a2P2c2t2N": {
 "survie": [
-23,
-4.0
+45,
+9.9
 ]
 },
 "a1P2c0t1L": {
 "survie": [
-30,
-7.2
+38,
+8.8
 ]
 },
 "a1P1c2t1N": {
 "survie": [
-191,
-36.0
+335,
+60.7
+],
+"expansion": [
+1,
+0.6
 ]
 },
 "a1P2c2t0N": {
 "survie": [
-144,
-8.2
+250,
+14.6
 ]
 },
 "a0P0c2t0N": {
 "survie": [
-480,
-109.7
+828,
+175.7
+],
+"expansion": [
+40,
+6.7
+],
+"consolidation": [
+2,
+0.0
 ]
 },
 "a2P0c0t1N": {
 "consolidation": [
-83,
-42.5
+190,
+92.1
 ],
 "expansion": [
-1,
-0.0
+2,
+0.6
 ],
 "survie": [
 1,
@@ -913,22 +1054,22 @@
 },
 "a1P1c0t1L": {
 "expansion": [
-92,
-45.7
+159,
+80.6
 ],
 "survie": [
-7,
+9,
 2.4
 ],
 "consolidation": [
-3,
-0.0
+4,
+0.6
 ]
 },
 "a2P2c0t1L": {
 "survie": [
-23,
-2.4
+32,
+4.5
 ]
 },
 "a2P1c1t1L": {
@@ -937,258 +1078,294 @@
 0.6
 ],
 "consolidation": [
-23,
-7.2
+33,
+11.2
 ]
 },
 "a2P1c2t1L": {
 "survie": [
-18,
-10.0
+25,
+11.4
 ]
 },
 "a2P0c2t1L": {
 "survie": [
-23,
-14.2
+24,
+14.6
 ]
 },
 "a1P2c0t2L": {
 "survie": [
-96,
-16.5
+160,
+30.2
 ]
 },
 "a2P1c2t0N": {
 "survie": [
-30,
-3.9
+45,
+6.4
+],
+"consolidation": [
+7,
+0.0
 ]
 },
 "a1P0c2t0N": {
 "survie": [
-137,
-20.9
+232,
+37.4
+],
+"consolidation": [
+1,
+0.0
+],
+"expansion": [
+14,
+3.2
 ]
 },
 "a2P2c1t0N": {
 "survie": [
-205,
-12.7
+337,
+21.5
+],
+"consolidation": [
+2,
+0.0
 ]
 },
 "a2P2c0t0L": {
 "survie": [
-29,
-15.2
+36,
+19.2
 ]
 },
 "a1P0c1t1L": {
 "expansion": [
-42,
-12.4
+91,
+35.5
 ],
 "survie": [
-4,
-1.8
+6,
+2.4
 ],
 "consolidation": [
-1,
-0.6
+3,
+1.8
 ]
 },
 "a1P2c1t1N": {
 "survie": [
-142,
-15.8
+233,
+28.9
+],
+"expansion": [
+1,
+0.0
 ]
 },
 "a2P0c1t0N": {
 "consolidation": [
-28,
-4.8
+39,
+7.7
 ],
 "expansion": [
 4,
 0.0
 ],
 "survie": [
-5,
-0.0
+7,
+0.6
 ]
 },
 "a2P1c0t1L": {
 "consolidation": [
-91,
-36.3
+141,
+56.3
 ]
 },
 "a1P1c2t1L": {
 "survie": [
-13,
-4.8
+16,
+5.4
 ]
 },
 "a1P1c2t0N": {
 "survie": [
-105,
-11.7
+160,
+16.1
+],
+"expansion": [
+4,
+1.2
 ]
 },
 "a2P2c2t0N": {
 "survie": [
-46,
-3.0
+70,
+4.5
 ]
 },
 "a2P1c1t2N": {
 "consolidation": [
-36,
-13.7
+48,
+16.1
 ],
 "expansion": [
 4,
 1.2
 ],
 "survie": [
-3,
+4,
 2.2
 ]
 },
 "a1P0c1t2N": {
 "expansion": [
-172,
-66.8
+276,
+107.6
 ],
 "consolidation": [
-8,
-3.2
+10,
+3.6
 ],
 "survie": [
-2,
-0.6
+4,
+1.2
 ]
 },
 "a1P2c2t1N": {
 "survie": [
-62,
-6.2
+119,
+9.8
 ]
 },
 "a1P1c0t2N": {
 "expansion": [
-101,
-21.2
+170,
+32.5
 ],
 "consolidation": [
-9,
-3.7
+14,
+4.1
 ],
 "survie": [
-4,
-0.9
+13,
+1.8
 ]
 },
 "a2P0c0t3L": {
 "expansion": [
-21,
-10.0
+35,
+17.2
 ],
 "consolidation": [
-104,
-48.6
+203,
+80.6
 ],
 "assaut": [
 2,
 1.4
+],
+"survie": [
+3,
+1.8
 ]
 },
 "a1P2c1t3L": {
 "survie": [
-24,
-9.0
+31,
+12.1
 ]
 },
 "a1P0c2t1L": {
 "survie": [
-30,
-12.0
+42,
+19.1
+],
+"expansion": [
+5,
+5.0
 ]
 },
 "a1P2c0t2N": {
 "survie": [
-81,
-12.5
+155,
+16.5
 ]
 },
 "a1P2c1t2N": {
 "survie": [
-29,
-3.7
+57,
+6.0
 ]
 },
 "a1P2c2t2N": {
 "survie": [
-24,
-5.0
+41,
+9.1
 ]
 },
 "a1P2c0t0L": {
 "survie": [
-13,
-6.7
+25,
+13.3
 ]
 },
 "a1P2c0t3L": {
 "survie": [
-32,
-10.9
+54,
+15.7
 ]
 },
 "a2P1c2t3L": {
 "survie": [
-143,
-62.7
+225,
+104.3
+],
+"consolidation": [
+18,
+10.0
 ]
 },
 "a2P2c0t3L": {
 "survie": [
-32,
-4.1
+47,
+8.0
 ]
 },
 "a1P1c1t3L": {
 "expansion": [
-19,
-13.8
+23,
+15.2
 ],
 "consolidation": [
-53,
-25.3
+90,
+45.4
 ],
 "assaut": [
 3,
 1.8
 ],
 "survie": [
-2,
-0.6
+4,
+1.6
 ]
 },
 "a2P0c1t2N": {
 "consolidation": [
-19,
-6.8
+24,
+8.6
 ],
 "expansion": [
-3,
-1.2
+5,
+1.8
 ]
 },
 "a2P0c2t2N": {
 "survie": [
-22,
-2.0
+37,
+6.7
 ]
 },
 "a1P2c1t1L": {
@@ -1199,14 +1376,14 @@
 },
 "a0P0c2t1L": {
 "survie": [
-19,
-7.4
+22,
+8.0
 ]
 },
 "a0P0c1t1L": {
 "expansion": [
-33,
-7.2
+54,
+14.6
 ]
 },
 "a1P1c1t1L": {
@@ -1215,81 +1392,89 @@
 0.0
 ],
 "expansion": [
-25,
+36,
 4.2
 ],
 "survie": [
-3,
-0.0
+4,
+0.6
 ]
 },
 "a2P2c2t3L": {
 "survie": [
-15,
-4.2
+25,
+6.6
 ]
 },
 "a2P2c1t3L": {
 "survie": [
-32,
-5.2
+53,
+9.2
 ]
 },
 "a1P1c0t3L": {
 "consolidation": [
-80,
-34.3
+135,
+56.9
 ],
 "expansion": [
-13,
-6.8
+27,
+11.0
 ],
 "assaut": [
-3,
-1.4
+8,
+2.8
 ],
 "survie": [
-8,
-5.0
+14,
+6.8
 ]
 },
 "a2P1c2t1N": {
 "survie": [
-40,
-5.2
+62,
+5.9
 ]
 },
 "a2P2c2t1N": {
 "survie": [
-42,
-4.5
+76,
+12.0
 ]
 },
 "a2P2c1t1L": {
 "survie": [
-7,
-0.0
+8,
+0.6
 ]
 },
 "a1P2c2t2L": {
 "survie": [
-16,
-3.6
+29,
+8.5
 ]
 },
 "a1P1c2t3L": {
 "survie": [
-34,
-11.4
+68,
+29.2
+],
+"consolidation": [
+18,
+6.8
+],
+"expansion": [
+3,
+0.8
 ]
 },
 "a2P1c0t2N": {
 "consolidation": [
-49,
-10.1
+76,
+15.8
 ],
 "survie": [
-2,
+4,
 0.0
 ],
 "assaut": [
@@ -1303,34 +1488,38 @@
 },
 "a2P2c1t2N": {
 "survie": [
-10,
-0.9
+17,
+1.7
 ]
 },
 "a2P0c1t1N": {
 "consolidation": [
-22,
-5.4
+39,
+9.2
 ],
 "survie": [
-2,
+3,
 0.3
 ],
 "expansion": [
-1,
-0.6
+6,
+3.0
 ]
 },
 "a2P2c0t2N": {
 "survie": [
-11,
-1.4
+21,
+2.2
 ]
 },
 "a2P0c2t0N": {
 "survie": [
-17,
+22,
 1.2
+],
+"consolidation": [
+4,
+0.6
 ]
 },
 "a2P0c1t1L": {
@@ -1339,26 +1528,32 @@
 1.2
 ],
 "consolidation": [
-2,
-0.6
+10,
+4.2
 ]
 },
 "a2P0c2t1N": {
 "survie": [
-5,
-0.7
+17,
+2.8
 ]
 },
 "a2P2c2t1L": {
 "survie": [
-4,
-1.8
+10,
+5.6
 ]
 },
 "a1P2c2t3L": {
 "survie": [
-8,
-3.0
+15,
+4.1
+]
+},
+"a0P1c0t0N": {
+"expansion": [
+1,
+0.6
 ]
 }
 }
