@@ -315,6 +315,7 @@ export async function jouer(o: Options) {
     const x = c[rnd.nextInt(0, c.length)];
     send({ type: "upgrade_structure", unit: u, unitId: x.id() }); return true;
   };
+  let frappeEnCours: { tile: number; t0: number } | null = null;
   const executer = (a: any) => {
     switch (a.type) {
       case "attaque": if (a.troupes >= 1) send({ type: "attack", targetID: a.cible, troops: a.troupes }); break;
@@ -325,22 +326,35 @@ export async function jouer(o: Options) {
       case "debarquement": debarquer(a); break;
       case "construire": for (const u of [a.unite, ...(a.sinon ?? [])]) if (construire(UNITE[u], a.face, a.place, a.cible)) break; break;
       case "frappe": {
-        // ville de la cible la moins couverte par des SAM prêts ; il faut (missiles prêts + 1) bombes d'un coup pour passer
+        // 1) bombe H en attente : elle part pendant que les SAM ennemis rechargent (9 s après avoir tiré)
+        const cA = cout(UnitType.AtomBomb), cH = cout(UnitType.HydrogenBomb), tk = game.ticks();
+        const couvertureDe = (pl: any, tile: number) => { const x = game.x(tile), y = game.y(tile);
+          return pl.units(UnitType.SAMLauncher).filter((u: any) => !u.isUnderConstruction() && (game.x(u.tile()) - x) * (game.x(u.tile()) - x) + (game.y(u.tile()) - y) * (game.y(u.tile()) - y) <= game.config().samRange(u.level()) * game.config().samRange(u.level())).length; };
+        if (frappeEnCours) {
+          if (tk - frappeEnCours.t0 > 300) { frappeEnCours = null; break; }
+          if (couvertureDe(game.player(a.cible), frappeEnCours.tile) === 0 && a.pret > 0 && a.budget >= cH && me.canBuild(UnitType.HydrogenBomb, frappeEnCours.tile) !== false) {
+            send({ type: "build_unit", unit: UnitType.HydrogenBomb, tile: frappeEnCours.tile }); frappeEnCours = null;
+          }
+          break;
+        }
+        // 2) cibles stratégiques : silos d'abord, puis les plus grosses villes ; pour chacune, les SAM prêts qui la couvrent
         const cible = game.player(a.cible);
-        const sams = cible.units(UnitType.SAMLauncher).filter((u) => !u.isUnderConstruction()).map((u) => ({ x: game.x(u.tile()), y: game.y(u.tile()),
+        const sams = cible.units(UnitType.SAMLauncher).filter((u) => !u.isUnderConstruction()).map((u) => ({ t: u.tile(), x: game.x(u.tile()), y: game.y(u.tile()),
           r: game.config().samRange(u.level()), prets: Math.max(0, u.level() - u.missileTimerQueue().length) }));
-        const villes = cible.units(UnitType.City).map((u) => {
+        const cibles = [...cible.units(UnitType.MissileSilo).map((u) => ({ u, val: 10 + u.level() })), ...cible.units(UnitType.City).map((u) => ({ u, val: u.level() * 2 }))].map(({ u, val }) => {
           const x = game.x(u.tile()), y = game.y(u.tile());
-          return { t: u.tile(), niv: u.level(), n: sams.reduce((s, m) => s + (((m.x - x) * (m.x - x) + (m.y - y) * (m.y - y) <= m.r * m.r) ? m.prets : 0), 0) };
-        }).sort((p, q) => p.n - q.n || q.niv - p.niv);
-        const v = villes[0]; if (!v) break;
-        const cA = cout(UnitType.AtomBomb), cH = cout(UnitType.HydrogenBomb);
-        let unite: UnitType | null = null, k = v.n + 1;
-        if (v.n === 0 && a.budget >= cH) unite = UnitType.HydrogenBomb;
-        else if (k <= a.pret && k * cA <= a.budget) unite = UnitType.AtomBomb;
-        if (unite === null) break;
-        if (unite === UnitType.HydrogenBomb) k = 1;
-        for (let i = 0; i < k; i++) if (me.canBuild(unite, v.t) !== false) send({ type: "build_unit", unit: unite, tile: v.t });
+          const couv = sams.filter((m) => (m.x - x) * (m.x - x) + (m.y - y) * (m.y - y) <= m.r * m.r && m.prets > 0);
+          return { t: u.tile(), val, couv, n: couv.reduce((s, m) => s + m.prets, 0) };
+        }).sort((p, q) => q.val - p.val || p.n - q.n);
+        if (!cibles.length) break;
+        const libre = cibles.find((c) => c.n === 0), fort = cibles[0];
+        const tirer = (u: UnitType, t: number) => { if (me.canBuild(u, t) !== false) send({ type: "build_unit", unit: u, tile: t }); };
+        const kSam = fort.n + fort.couv.length;
+        if (fort.n > 0 && a.pret >= kSam && a.budget >= kSam * cA + cH) {
+          for (const m of fort.couv) for (let i = 0; i <= m.prets; i++) tirer(UnitType.AtomBomb, m.t);
+          frappeEnCours = { tile: fort.t, t0: tk };
+        } else if (libre && a.budget >= cA) tirer(a.budget >= cH ? UnitType.HydrogenBomb : UnitType.AtomBomb, libre.t);
+        else if (fort.n + 1 <= a.pret && (fort.n + 1) * cA <= a.budget) for (let i = 0; i <= fort.n; i++) tirer(UnitType.AtomBomb, fort.t);
         break;
       }
       case "patrouille": { const ids = me.units(UnitType.Warship).map((x) => x.id()); if (ids.length) send({ type: "move_warship", unitIds: ids, tile: a.cible }); break; }

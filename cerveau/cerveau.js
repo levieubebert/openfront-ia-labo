@@ -434,6 +434,9 @@
         if (!m.silos && m.villes >= p.nukeMinCities && m.or >= obs.couts.MissileSilo) { actions.push({ type: "construire", unite: "Missile Silo" }); note("silo", "leader dépasse " + p.nukeShare); }
         else if (m.silos) {
           const bombe = m.or >= obs.couts.HydrogenBomb ? "Hydrogen Bomb" : m.or >= obs.couts.AtomBomb * 1.5 ? "Atom Bomb" : null;
+          if (p.frappeOn >= 0.5 && (m.niveauxSilos || 0) < 8 && m.or >= obs.couts.MissileSilo * 1.5 && (m.lancementsPrets || 0) === 0) {
+            actions.push({ type: "ameliorer", unite: "Missile Silo" }); note("frappe_silo", "silo empilé : plus de lancements simultanés pour saturer les SAM");
+          }
           if (p.frappeOn >= 0.5) {
             // l'adaptateur voit la carte : il choisit la ville la moins protégée et n'envoie que si la salve passe
             if (lead.villes > 0 && (m.lancementsPrets || 0) > 0 && m.or >= obs.couts.AtomBomb)

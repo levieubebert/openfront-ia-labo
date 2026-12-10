@@ -322,23 +322,44 @@
       case "debarquement": await debarquer(g, me, a); break;
       case "construire": for (const u of [a.unite, ...(a.sinon || [])]) if (await construire(g, me, u, a.face, a.place, a.cible)) break; break;
       case "frappe": {
-        // ville de la cible la moins couverte par des SAM prêts ; il faut (missiles prêts + 1) bombes d'un coup pour passer
+        // 1) bombe H en attente : elle part pendant que les SAM ennemis rechargent (9 s après avoir tiré)
+        const cA = P.derniereObs.couts.AtomBomb, cH = P.derniereObs.couts.HydrogenBomb, tk = g.ticks();
+        const couvertureDe = (pl, tile) => { const x = g.x(tile), y = g.y(tile);
+          return pl.units("SAM Launcher").filter((u) => !u.isUnderConstruction() && (g.x(u.tile()) - x) ** 2 + (g.y(u.tile()) - y) ** 2 <= porteeSam(g, u.level()) ** 2).length; };
+        if (P.frappe) {
+          if (tk - P.frappe.t0 > 300) { P.frappe = null; break; }   // SAM pas tous détruits : nouvelle salve au prochain tour
+          if (couvertureDe(g.player(a.cible), P.frappe.tile) === 0 && a.pret > 0 && a.budget >= cH) {
+            const [res] = await me.buildables(P.frappe.tile, ["Hydrogen Bomb"]);
+            if (res && res.canBuild !== false) { emettre("build", "Hydrogen Bomb", P.frappe.tile); log("☢ bombe H lancée : les SAM qui protégeaient la cible sont détruits"); P.frappe = null; }
+          }
+          break;
+        }
+        // 2) cibles stratégiques : silos d'abord, puis les plus grosses villes ; pour chacune, les SAM prêts qui la couvrent
         const cible = g.player(a.cible);
-        const sams = cible.units("SAM Launcher").filter((u) => !u.isUnderConstruction()).map((u) => ({ x: g.x(u.tile()), y: g.y(u.tile()), r: porteeSam(g, u.level()),
+        const sams = cible.units("SAM Launcher").filter((u) => !u.isUnderConstruction()).map((u) => ({ t: u.tile(), x: g.x(u.tile()), y: g.y(u.tile()), r: porteeSam(g, u.level()),
           prets: Math.max(0, u.level() - (u.missileTimerQueue ? u.missileTimerQueue().length : 0)) }));
-        const villes = cible.units("City").map((u) => {
+        const cibles = [...cible.units("Missile Silo").map((u) => ({ u, val: 10 + u.level() })), ...cible.units("City").map((u) => ({ u, val: u.level() * 2 }))].map(({ u, val }) => {
           const x = g.x(u.tile()), y = g.y(u.tile());
-          return { t: u.tile(), niv: u.level(), n: sams.reduce((s, m) => s + (((m.x - x) * (m.x - x) + (m.y - y) * (m.y - y) <= m.r * m.r) ? m.prets : 0), 0) };
-        }).sort((p, q) => p.n - q.n || q.niv - p.niv);
-        const v = villes[0]; if (!v) break;
-        const cA = P.derniereObs.couts.AtomBomb, cH = P.derniereObs.couts.HydrogenBomb;
-        let unite = null, k = v.n + 1;
-        if (v.n === 0 && a.budget >= cH) unite = "Hydrogen Bomb";
-        else if (k <= a.pret && k * cA <= a.budget) unite = "Atom Bomb";
-        if (!unite) { log("☢ frappe reportée : " + v.n + " missile(s) SAM protègent sa ville la plus faible, pas assez de bombes prêtes"); break; }
-        if (unite === "Hydrogen Bomb") k = 1;
-        for (let i = 0; i < k; i++) { const [res] = await me.buildables(v.t, [unite]); if (res && res.canBuild !== false) emettre("build", unite, v.t); }
-        log("☢ frappe : " + k + " × " + unite + " sur une ville protégée par " + v.n + " missile(s)");
+          const couv = sams.filter((m) => (m.x - x) * (m.x - x) + (m.y - y) * (m.y - y) <= m.r * m.r && m.prets > 0);
+          return { t: u.tile(), val, couv, n: couv.reduce((s, m) => s + m.prets, 0) };
+        }).sort((p, q) => q.val - p.val || p.n - q.n);
+        if (!cibles.length) break;
+        const libre = cibles.find((c) => c.n === 0);
+        const fort = cibles[0];
+        const kSam = fort.n + fort.couv.length;   // chaque SAM : (ses missiles prêts + 1) bombes A, pour qu'au moins une le détruise
+        if (fort.n > 0 && a.pret >= kSam && a.budget >= kSam * cA + cH) {
+          let k = 0;
+          for (const m of fort.couv) for (let i = 0; i <= m.prets; i++, k++) { const [res] = await me.buildables(m.t, ["Atom Bomb"]); if (res && res.canBuild !== false) emettre("build", "Atom Bomb", m.t); }
+          P.frappe = { tile: fort.t, t0: tk };
+          log("☢ " + k + " bombes A pour détruire les " + fort.couv.length + " SAM qui protègent une cible stratégique ; la bombe H part quand ils sont détruits");
+        } else if (libre && a.budget >= cA) {
+          const unite = a.budget >= cH ? "Hydrogen Bomb" : "Atom Bomb";
+          const [res] = await me.buildables(libre.t, [unite]); if (res && res.canBuild !== false) emettre("build", unite, libre.t);
+          log("☢ " + unite + " sur une cible sans protection SAM");
+        } else if (fort.n + 1 <= a.pret && (fort.n + 1) * cA <= a.budget) {
+          for (let i = 0; i <= fort.n; i++) { const [res] = await me.buildables(fort.t, ["Atom Bomb"]); if (res && res.canBuild !== false) emettre("build", "Atom Bomb", fort.t); }
+          log("☢ " + (fort.n + 1) + " bombes A d'un coup : " + fort.n + " interceptées, la dernière passe");
+        } else log("☢ frappe reportée : cible protégée par " + fort.n + " missile(s) SAM, on attend assez de bombes");
         break;
       }
       case "patrouille": { const ids = me.units("Warship").map((u) => u.id()); if (ids.length) emettre("warship", ids, a.cible); break; }
