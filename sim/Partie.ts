@@ -324,6 +324,25 @@ export async function jouer(o: Options) {
       case "allianceProlonger": send({ type: "allianceExtension", recipient: a.joueur }); break;
       case "debarquement": debarquer(a); break;
       case "construire": for (const u of [a.unite, ...(a.sinon ?? [])]) if (construire(UNITE[u], a.face, a.place, a.cible)) break; break;
+      case "frappe": {
+        // ville de la cible la moins couverte par des SAM prêts ; il faut (missiles prêts + 1) bombes d'un coup pour passer
+        const cible = game.player(a.cible);
+        const sams = cible.units(UnitType.SAMLauncher).filter((u) => !u.isUnderConstruction()).map((u) => ({ x: game.x(u.tile()), y: game.y(u.tile()),
+          r: game.config().samRange(u.level()), prets: Math.max(0, u.level() - u.missileTimerQueue().length) }));
+        const villes = cible.units(UnitType.City).map((u) => {
+          const x = game.x(u.tile()), y = game.y(u.tile());
+          return { t: u.tile(), niv: u.level(), n: sams.reduce((s, m) => s + (((m.x - x) * (m.x - x) + (m.y - y) * (m.y - y) <= m.r * m.r) ? m.prets : 0), 0) };
+        }).sort((p, q) => p.n - q.n || q.niv - p.niv);
+        const v = villes[0]; if (!v) break;
+        const cA = cout(UnitType.AtomBomb), cH = cout(UnitType.HydrogenBomb);
+        let unite: UnitType | null = null, k = v.n + 1;
+        if (v.n === 0 && a.budget >= cH) unite = UnitType.HydrogenBomb;
+        else if (k <= a.pret && k * cA <= a.budget) unite = UnitType.AtomBomb;
+        if (unite === null) break;
+        if (unite === UnitType.HydrogenBomb) k = 1;
+        for (let i = 0; i < k; i++) if (me.canBuild(unite, v.t) !== false) send({ type: "build_unit", unit: unite, tile: v.t });
+        break;
+      }
       case "patrouille": { const ids = me.units(UnitType.Warship).map((x) => x.id()); if (ids.length) send({ type: "move_warship", unitIds: ids, tile: a.cible }); break; }
       case "ameliorer": for (const u of [a.unite, ...(a.sinon ?? [])]) if (ameliorer(UNITE[u], a.niveauMax)) break; break;
       case "bombe": {

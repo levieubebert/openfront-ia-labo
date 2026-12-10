@@ -321,6 +321,26 @@
       case "allianceProlonger": emettre("allyExtend", g.player(a.joueur)); break;
       case "debarquement": await debarquer(g, me, a); break;
       case "construire": for (const u of [a.unite, ...(a.sinon || [])]) if (await construire(g, me, u, a.face, a.place, a.cible)) break; break;
+      case "frappe": {
+        // ville de la cible la moins couverte par des SAM prêts ; il faut (missiles prêts + 1) bombes d'un coup pour passer
+        const cible = g.player(a.cible);
+        const sams = cible.units("SAM Launcher").filter((u) => !u.isUnderConstruction()).map((u) => ({ x: g.x(u.tile()), y: g.y(u.tile()), r: porteeSam(g, u.level()),
+          prets: Math.max(0, u.level() - (u.missileTimerQueue ? u.missileTimerQueue().length : 0)) }));
+        const villes = cible.units("City").map((u) => {
+          const x = g.x(u.tile()), y = g.y(u.tile());
+          return { t: u.tile(), niv: u.level(), n: sams.reduce((s, m) => s + (((m.x - x) * (m.x - x) + (m.y - y) * (m.y - y) <= m.r * m.r) ? m.prets : 0), 0) };
+        }).sort((p, q) => p.n - q.n || q.niv - p.niv);
+        const v = villes[0]; if (!v) break;
+        const cA = P.derniereObs.couts.AtomBomb, cH = P.derniereObs.couts.HydrogenBomb;
+        let unite = null, k = v.n + 1;
+        if (v.n === 0 && a.budget >= cH) unite = "Hydrogen Bomb";
+        else if (k <= a.pret && k * cA <= a.budget) unite = "Atom Bomb";
+        if (!unite) { log("☢ frappe reportée : " + v.n + " missile(s) SAM protègent sa ville la plus faible, pas assez de bombes prêtes"); break; }
+        if (unite === "Hydrogen Bomb") k = 1;
+        for (let i = 0; i < k; i++) { const [res] = await me.buildables(v.t, [unite]); if (res && res.canBuild !== false) emettre("build", unite, v.t); }
+        log("☢ frappe : " + k + " × " + unite + " sur une ville protégée par " + v.n + " missile(s)");
+        break;
+      }
       case "patrouille": { const ids = me.units("Warship").map((u) => u.id()); if (ids.length) emettre("warship", ids, a.cible); break; }
       case "ameliorer": for (const u of [a.unite, ...(a.sinon || [])]) if (await ameliorer(g, me, u, a.niveauMax)) break; break;
       case "bombe": {
