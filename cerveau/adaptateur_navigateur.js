@@ -158,7 +158,7 @@
         silos: me.units("Missile Silo").length, postes: me.units("Defense Post").length, cotier,
         sams: me.units("SAM Launcher").length, bombesRecues, navires: me.units("Warship").length,
         bombardiers: [...bombardiers], niveauxSilos, lancementsPrets,
-        couverture: couverture(g, me), niveauxVilles: me.units("City").reduce((s, u) => s + u.level(), 0), niveauxSam: me.units("SAM Launcher").reduce((s, u) => s + u.level(), 0),
+        couverture: couverture(g, me), samNivMin: me.units("SAM Launcher").reduce((a, u) => Math.min(a, u.level()), 99) % 99 || 0, niveauxVilles: me.units("City").reduce((s, u) => s + u.level(), 0), niveauxSam: me.units("SAM Launcher").reduce((s, u) => s + u.level(), 0),
         attaquesRecues: me.incomingAttacks().map((a) => ({ de: sidVersId(a.attackerID), troupes: a.troops })),
         attaquesEnvoyees: me.outgoingAttacks().map((a) => ({ cible: a.targetID ? sidVersId(a.targetID) : null, troupes: a.troops })),
         allies: me.alliances().map((a) => ({ id: a.other, expire: a.expiresAt })),
@@ -175,7 +175,7 @@
   async function construire(g, me, unite, face, place, cible) {
     const R = P.rnd;
     let cands = [];
-    if (unite === "SAM Launcher" && await placerSam(g, me)) return true;
+    if (unite === "SAM Launcher" && place !== "coeur" && await placerSam(g, me)) return true;
     if (unite === "Warship") {   // construit au port le plus proche, puis patrouille sur la zone visée
       if (cible == null) return false;
       const b = (await me.buildables(cible, ["Warship"]))[0];
@@ -294,8 +294,8 @@
     }
     return false;
   }
-  async function ameliorer(g, me, type) {
-    const us = me.units(type).filter((u) => !(typeof u.isUnderConstruction === "function" && u.isUnderConstruction()));
+  async function ameliorer(g, me, type, niveauMax) {
+    const us = me.units(type).filter((u) => !(typeof u.isUnderConstruction === "function" && u.isUnderConstruction()) && !(niveauMax && u.level() >= niveauMax));
     if (!us.length) return false;
     const bas = Math.min(...us.map((u) => u.level()));
     const c = us.filter((u) => u.level() === bas);
@@ -322,7 +322,7 @@
       case "debarquement": await debarquer(g, me, a); break;
       case "construire": for (const u of [a.unite, ...(a.sinon || [])]) if (await construire(g, me, u, a.face, a.place, a.cible)) break; break;
       case "patrouille": { const ids = me.units("Warship").map((u) => u.id()); if (ids.length) emettre("warship", ids, a.cible); break; }
-      case "ameliorer": for (const u of [a.unite, ...(a.sinon || [])]) if (await ameliorer(g, me, u)) break; break;
+      case "ameliorer": for (const u of [a.unite, ...(a.sinon || [])]) if (await ameliorer(g, me, u, a.niveauMax)) break; break;
       case "bombe": {
         const cible = g.player(a.cible); let t;
         if (a.sur === "sam") {   // intercepteurs du plus fort niveau d'abord

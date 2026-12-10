@@ -99,6 +99,7 @@
     coeurVilles: P(3, 1, 20, "economie", "nombre de villes au cœur avant de seulement les empiler"),
     coeurSam: P(2, 0, 10, "defense", "nombre de SAM au cœur avant de seulement les empiler"),
     coeurSamNiveaux: P(1, 0, 4, "defense", "niveaux de SAM voulus par niveau de ville (protection du cœur)"),
+    coeurSamNivMin: P(0, 0, 12, "defense", "niveau minimum de chaque SAM du cœur (5 = portée > rayon de la bombe H)"),
     // « course » — idée de l'utilisateur : navires de guerre là où passent le plus de bateaux de commerce ennemis (capture = or)
     guerreOn: P(0, 0, 1, "naval", "1 = navires de guerre en patrouille sur les routes commerciales les plus fréquentées"),
     guerreNavires: P(2, 0, 10, "naval", "nombre de navires de guerre voulus"),
@@ -483,8 +484,10 @@
       etat.lastSam = tk;
       const bombes = (m.bombesRecues || 0) > 0;
       const voulu = Math.ceil((m.niveauxVilles || m.villes) * p.coeurSamNiveaux);
-      if (m.or >= coutSam && (bombes || (m.niveauxSam || nSam) < voulu)) {
-        if (nSam < p.coeurSam) { actions.push({ type: "construire", unite: "SAM Launcher", place: "coeur" }); note("construire_sam", "cœur : SAM " + nSam + "/" + p.coeurSam); }
+      const tropBas = nSam >= p.coeurSam && p.coeurSamNivMin > 0 && (m.samNivMin || 1) < p.coeurSamNivMin;
+      if (m.or >= coutSam && (bombes || tropBas || (m.niveauxSam || nSam) < voulu)) {
+        if (tropBas) { actions.push({ type: "ameliorer", unite: "SAM Launcher", niveauMax: Math.round(p.coeurSamNivMin) }); note("empiler_sam", "SAM du cœur niveau " + (m.samNivMin || 1) + " → " + Math.round(p.coeurSamNivMin) + " (portée au-delà du souffle de la bombe H)"); }
+        else if (nSam < p.coeurSam) { actions.push({ type: "construire", unite: "SAM Launcher", place: "coeur" }); note("construire_sam", "cœur : SAM " + nSam + "/" + p.coeurSam); }
         else { actions.push({ type: "ameliorer", unite: "SAM Launcher" }); note("empiler_sam", (bombes ? "bombe en approche" : "niveaux SAM " + (m.niveauxSam || nSam) + "/" + voulu) + " : SAM empilé au cœur"); }
       }
     } else if (p.samOn >= 0.5 && tk - etat.lastSam >= 20) {

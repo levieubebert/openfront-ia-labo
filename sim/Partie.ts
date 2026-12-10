@@ -180,6 +180,7 @@ export async function jouer(o: Options) {
         niveauxVilles: me.units(UnitType.City).reduce((s, x) => s + x.level(), 0),
         niveauxSam: me.units(UnitType.SAMLauncher).reduce((s, x) => s + x.level(), 0),
         couverture: couverture(),
+        samNivMin: me.units(UnitType.SAMLauncher).length ? Math.min(...me.units(UnitType.SAMLauncher).map((x) => x.level())) : 0,
         bombardiers: [...new Set(game.units(UnitType.AtomBomb, UnitType.HydrogenBomb, UnitType.MIRVWarhead)
           .filter((u) => u.owner() !== me && u.targetTile() !== undefined && game.owner(u.targetTile()!) === me).map((u) => u.owner().id()))],
         niveauxSilos: me.units(UnitType.MissileSilo).filter((u) => !u.isUnderConstruction()).reduce((s, u) => s + u.level(), 0),
@@ -250,7 +251,7 @@ export async function jouer(o: Options) {
     return false;
   };
   const construire = (u: UnitType, face?: string, place?: string, cible?: number): boolean => {
-    if (u === UnitType.SAMLauncher && placerSam()) return true;
+    if (u === UnitType.SAMLauncher && place !== "coeur" && placerSam()) return true;
     if (u === UnitType.Warship) {
       if (cible === undefined) return false;
       const ok = me.canBuild(u, cible); if (ok === false) return false;
@@ -297,8 +298,8 @@ export async function jouer(o: Options) {
     return 0;
   };
   // superposition : améliore le bâtiment de ce type au niveau le plus bas (tirage reproductible parmi les ex aequo)
-  const ameliorer = (u: UnitType): boolean => {
-    const ok = me.units(u).filter((x) => me.canUpgradeUnit(x));
+  const ameliorer = (u: UnitType, niveauMax?: number): boolean => {
+    const ok = me.units(u).filter((x) => me.canUpgradeUnit(x) && !(niveauMax && x.level() >= niveauMax));
     if (!ok.length) return false;
     if (u === UnitType.SAMLauncher) {   // empiler le SAM qui protège le plus de valeur (portée et missiles en plus)
       const o = ouvrages(); let best = ok[0], bv = -1;
@@ -324,7 +325,7 @@ export async function jouer(o: Options) {
       case "debarquement": debarquer(a); break;
       case "construire": for (const u of [a.unite, ...(a.sinon ?? [])]) if (construire(UNITE[u], a.face, a.place, a.cible)) break; break;
       case "patrouille": { const ids = me.units(UnitType.Warship).map((x) => x.id()); if (ids.length) send({ type: "move_warship", unitIds: ids, tile: a.cible }); break; }
-      case "ameliorer": for (const u of [a.unite, ...(a.sinon ?? [])]) if (ameliorer(UNITE[u])) break; break;
+      case "ameliorer": for (const u of [a.unite, ...(a.sinon ?? [])]) if (ameliorer(UNITE[u], a.niveauMax)) break; break;
       case "bombe": {
         const cible = game.player(a.cible);
         let t: number | undefined;
