@@ -1,4 +1,5 @@
 name: importer
+run-name: importer ${{ inputs.run_id }}
 # Ré-importe dans la mémoire les résultats d'un lot déjà joué (artefacts gardés 14 jours), avec le code d'import actuel.
 on:
   workflow_dispatch:

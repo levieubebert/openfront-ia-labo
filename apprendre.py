@@ -37,8 +37,28 @@ def registre():
 
 def lots_en_cours():
     n = 0
-    for st in ("in_progress", "queued", "waiting", "pending"):
-        n += len(json.loads(sh("gh", "run", "list", "--workflow", "lot.yml", "--status", st, "--json", "databaseId", "-L", "100")))
+    for wf in ("lot.yml", "importer.yml"):
+        for st in ("in_progress", "queued", "waiting", "pending"):
+            n += len(json.loads(sh("gh", "run", "list", "--workflow", wf, "--status", st, "--json", "databaseId", "-L", "100")))
+    return n
+
+
+def reparer_imports(c, essai):
+    """Lots joués dont l'import a échoué : relance leur import avec le code actuel (artefacts gardés 14 jours). Renvoie le nombre relancé."""
+    deja = {r[0] for r in c.execute("SELECT DISTINCT source FROM parties WHERE source LIKE 'github:%'")}
+    runs = json.loads(sh("gh", "run", "list", "--workflow", "lot.yml", "--status", "completed", "-L", "60", "--json", "databaseId,conclusion,createdAt"))
+    reprises = " ".join(x["displayTitle"] for x in json.loads(sh("gh", "run", "list", "--workflow", "importer.yml", "-L", "200", "--json", "displayTitle")))
+    limite = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=13)).isoformat()
+    n = 0
+    for r in runs:
+        rid = str(r["databaseId"])
+        # déjà importé, déjà tenté une fois, ou artefacts expirés : on ne réessaie pas (pas de boucle infinie)
+        if f"github:{rid}" in deja or r["conclusion"] == "cancelled" or rid in reprises or r["createdAt"] < limite:
+            continue
+        print(f"Import manquant pour le lot {rid} : reprise.")
+        if not essai:
+            sh("gh", "workflow", "run", "importer.yml", "-f", "run_id=" + rid)
+        n += 1
     return n
 
 
@@ -112,6 +132,9 @@ def main():
         print("Des lots tournent encore : on attend le prochain passage.")
         return
     c = sqlite3.connect(os.path.join(o.donnees, "memoire.db"))
+    if not o.essai and reparer_imports(c, o.essai):
+        print("Imports en reprise : la génération suivante attendra qu'ils soient faits.")
+        return
     reg_graines = [r[0] for r in c.execute("SELECT graine FROM departs_reserves WHERE groupe='regression' ORDER BY graine")]
     ined_graines = [r[0] for r in c.execute("SELECT graine FROM departs_reserves WHERE groupe='inedit' ORDER BY graine")][:50]
     reg = registre()["r"]
