@@ -40,6 +40,7 @@ jobs:
           git fetch -q --depth=1 origin "$MOTEUR_COMMIT" && git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with: { node-version: "24", cache: "npm", cache-dependency-path: moteur/package-lock.json }
+      - run: npm install -g npm@12 --no-audit --no-fund
       - run: cd moteur && npm ci --ignore-scripts --no-audit --no-fund
       - name: Partie
         env:
