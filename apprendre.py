@@ -20,6 +20,7 @@ import json
 import os
 import random
 import sqlite3
+import time
 import subprocess
 
 ICI = os.path.dirname(os.path.abspath(__file__))
@@ -513,7 +514,13 @@ def main():
         sh("git", "rm", "-q", "candidats.txt")
     sh("git", "add", "versions", "apprentissage.md", "champion.json", "modes_stats.json")
     sh("git", "commit", "-q", "-m", f"Apprentissage : génération {gen} sur départs frais (championne {champ})")
-    sh("git", "push", "-q", "origin", "HEAD:main")
+    for essai_push in range(6):                          # main a pu bouger pendant le passage : on rebase et on réessaie
+        if subprocess.run(["git", "push", "-q", "origin", "HEAD:main"], cwd=ICI).returncode == 0:
+            break
+        time.sleep(10 * (essai_push + 1))
+        subprocess.run(["git", "pull", "-q", "--rebase", "origin", "main"], cwd=ICI)
+    else:
+        raise SystemExit("push impossible : génération non lancée")
     for x in lancer:
         dispatch(*x, essai=False)
     s = os.environ.get("GITHUB_STEP_SUMMARY")
