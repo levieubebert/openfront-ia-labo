@@ -448,7 +448,7 @@
         // menace de cette partie : ennemis (non alliés) qui ont des silos + bombes déjà reçues
         const armes = obs.joueurs.filter((q) => q.vivant && !q.allie && (q.silos || 0) > 0).length;
         const menace = armes + 2 * (etat.bombesVues || 0);
-        vSam = m.villes < p.samMinVilles ? 0 : menace === 0 ? 1 : Math.ceil((m.villes / 4) * p.samParVille * 4 * (1 + p.menacePoids * menace) / 4 * 4 / 4);
+        vSam = m.villes < p.samMinVilles ? 0 : menace === 0 ? 1 : Math.ceil(m.villes * p.samParVille * (1 + p.menacePoids * menace));
         vSam = Math.min(vSam, Math.ceil(m.villes * 0.75));
         vSilo = vSilo && (menace > 0 || obs.joueurs.some((q) => q.vivant && !q.allie && q.type !== "Bot" && q.tuiles > m.tuiles * 1.5));
         if (tk % 600 === 0) note("menace", "menace nucléaire " + menace + " (" + armes + " ennemi(s) armé(s), " + (etat.bombesVues || 0) + " bombe(s) reçue(s)) → " + vSam + " SAM voulus" + (vSilo ? ", silo voulu" : ""));

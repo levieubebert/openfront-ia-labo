@@ -90,6 +90,7 @@
         // approximation navigateur (pas de canSendAllianceRequest côté page) : pas allié et pas de demande en attente
         peutDemanderAlliance: type !== "Bot" && !me.isAlliedWith(q) && !me.isRequestingAllianceWith(q),
         villes: type !== "Bot" ? q.units("City").length : 0,
+        silos: type !== "Bot" ? q.units("Missile Silo").length : 0,
         interceptions: type !== "Bot" ? q.units("SAM Launcher").filter((u) => !u.isUnderConstruction()).reduce((s, u) => s + u.level(), 0) : 0 });
     }
     const types = ["City", "Port", "Factory", "Defense Post", "Missile Silo", "SAM Launcher", "Warship", "Atom Bomb", "Hydrogen Bomb"];

@@ -166,6 +166,7 @@ export async function jouer(o: Options) {
       id: q.id(), type: TYPE(q), vivant: q.isAlive(), troupes: q.troops(), maxTroupes: game.config().maxTroops(q), tuiles: q.numTilesOwned(),
       allie: me.isAlliedWith(q), voisin: vois.has(q.id()), peutDemanderAlliance: q.type() !== PlayerType.Bot ? !!me.canSendAllianceRequest(q) : false,
       villes: q.type() !== PlayerType.Bot ? q.unitCount(UnitType.City) : 0,
+      silos: q.type() !== PlayerType.Bot ? q.unitCount(UnitType.MissileSilo) : 0,
       interceptions: q.type() !== PlayerType.Bot ? q.units(UnitType.SAMLauncher).filter((u) => !u.isUnderConstruction()).reduce((s, u) => s + u.level(), 0) : 0,
     }));
     return {
