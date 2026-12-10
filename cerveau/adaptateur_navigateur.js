@@ -413,7 +413,7 @@
       }
       cands.push({ x: x0, y: y0, libre, foule });
     }
-    const d = C.choisirDepart(cands, H, P.params);
+    const d = C.choisirDepart(cands, H, P.params, P.memoire || config.memoire);
     if (d.choix) { emettre("spawn", g.ref(d.choix.x, d.choix.y)); P.spawn = [d.choix.x, d.choix.y]; }
     P.decisions.push({ tick: g.ticks(), ...d.decision });
     log("Départ en " + (P.spawn || "?"));

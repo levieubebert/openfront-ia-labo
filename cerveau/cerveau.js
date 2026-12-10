@@ -24,6 +24,7 @@
     spawnYMin: P(0.15, 0, 0.5, "depart", "latitude minimale (part de la hauteur) où apparaître"),
     spawnYMax: P(0.85, 0.5, 1, "depart", "latitude maximale"),
     spawnAvoid: P(30, 0, 200, "depart", "pénalité par nation proche"),
+    spawnZone: P(0, 0, 1, "depart", "1 = éviter les zones de départ qui font perdre (apprises sur toutes les parties)"),
     spawnFree: P(1, 0, 3, "depart", "poids de la terre libre autour"),
     // ressources (troupes)
     expandKeep: P(0.15, 0.02, 0.6, "ressources", "réserve gardée en s'étendant sur la terre libre"),
@@ -183,12 +184,19 @@
 
   // ------------------------------------------------------------------ choix du départ
   // candidats : [{ x, y, libre, foule }] fournis par l'adaptateur (échantillon reproductible de cases libres)
-  function choisirDepart(candidats, hauteur, params) {
+  // memoire.zonesDepart : { "zx:zy" (cases de 400×400) : écart de taux de victoire de la zone à la moyenne }, appris par la boucle
+  function choisirDepart(candidats, hauteur, params, memoire) {
     const p = bornerParams(params);
     let meilleur = null, best = -Infinity;
     const notes = [];
-    for (const c of candidats) {
-      if (c.y < hauteur * p.spawnYMin || c.y > hauteur * p.spawnYMax) continue;
+    const zones = p.spawnZone >= 0.5 && memoire && memoire.zonesDepart;
+    const zs = (c) => (zones && zones[Math.floor(c.x / 400) + ":" + Math.floor(c.y / 400)]) || 0;
+    let pool = candidats.filter((c) => !(c.y < hauteur * p.spawnYMin || c.y > hauteur * p.spawnYMax));
+    if (zones) {   // zones qui gagnent d'abord ; jamais une zone qui fait perdre s'il y a mieux
+      const bons = pool.filter((c) => zs(c) > 0.02), passables = pool.filter((c) => zs(c) > -0.08);
+      pool = bons.length ? bons : passables.length ? passables : pool;
+    }
+    for (const c of pool) {
       const s = p.spawnFree * c.libre - p.spawnAvoid * c.foule;
       notes.push(s);
       if (s > best) { best = s; meilleur = c; }

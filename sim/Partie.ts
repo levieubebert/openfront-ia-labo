@@ -120,7 +120,7 @@ export async function jouer(o: Options) {
         }
         cands.push({ x: x0, y: y0, libre, foule });
       }
-      const d = C.choisirDepart(cands, H, params);
+      const d = C.choisirDepart(cands, H, params, memoire);
       if (d.choix) { send({ type: "spawn", tile: game.ref(d.choix.x, d.choix.y) }); spawnXY = [d.choix.x, d.choix.y]; }
       decisions.push({ tick: game.ticks(), ...d.decision });
       spawned = true;
