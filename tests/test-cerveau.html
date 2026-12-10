@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>Test du cerveau dans un navigateur</title>
+<pre id="r">calcul…</pre>
+<script src="/cerveau.js"></script>
+<script>
+(async () => {
+  const e = await (await fetch("/tests/echantillon_decisions.json")).json();
+  let id = 0, n = 0; const diff = [];
+  for (const x of e.echantillons) {
+    n++;
+    const r = OFIA_CERVEAU.decider(x.obs, x.avant, e.params, null);
+    if (OFIA_CERVEAU.hash32(JSON.stringify(r)).toString(16) === x.attendu_hash_fnv) id++; else diff.push(x.obs.tick);
+  }
+  const res = { moteur: navigator.userAgent, cerveau: e.cerveau, echantillons: n, identiques: id, differents_aux_ticks: diff };
+  document.getElementById("r").textContent = JSON.stringify(res, null, 1);
+  await fetch("/api/test-cerveau-navigateur", { method: "POST", body: JSON.stringify(res) });
+})();
+</script>

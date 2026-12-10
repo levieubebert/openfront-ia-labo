@@ -60,3 +60,28 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "partie-${{ matrix.graine }}", path: resultat.json, if-no-files-found: warn, retention-days: 14 }
+  importer:
+    # Ajoute les résultats du lot à la mémoire collective (branche « donnees »), un import à la fois.
+    needs: partie
+    if: always()
+    runs-on: ubuntu-latest
+    concurrency: { group: memoire, cancel-in-progress: false }
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/download-artifact@v4
+        with: { pattern: "partie-*", path: resultats }
+      - name: Import dans la mémoire
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          for essai in 1 2 3 4 5; do
+            rm -rf donnees && git worktree prune && git fetch -q origin donnees && git worktree add -f -q donnees origin/donnees
+            python importer.py resultats --donnees donnees --source "github:${{ github.run_id }}"
+            cd donnees && git add memoire.db && git commit -q -m "Import du lot ${{ github.run_id }} (${{ inputs.diff }}, ${{ inputs.version }})" || true
+            if git push -q origin HEAD:donnees; then exit 0; fi
+            cd .. && git worktree remove -f donnees; sleep $((essai * 10))
+          done
+          exit 1

@@ -35,7 +35,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.
 export const SYSTEME = process.env.OFIA_SYSTEME ?? path.join(ROOT, "ofia"); // dossier contenant cerveau/ et versions/
 const FICHIER_CERVEAU = path.join(SYSTEME, "cerveau", "cerveau.js");
 const C = createRequire(import.meta.url)(FICHIER_CERVEAU);
-export const EMPREINTE_CERVEAU = createHash("sha256").update(readFileSync(FICHIER_CERVEAU)).digest("hex").slice(0, 12);
+export const EMPREINTE_CERVEAU = createHash("sha256").update(readFileSync(FICHIER_CERVEAU, "utf8").replace(/\r\n/g, "\n")).digest("hex").slice(0, 12);
 const SERVEUR = process.env.OFIA_SERVEUR ?? "http://127.0.0.1:8765";
 
 export function chargerVersion(nom: string) {
@@ -57,7 +57,7 @@ async function post(route: string, corps: any) {
 }
 
 export interface Options {
-  graine: string; diff: string; version: string; params?: any; role?: string; serveur?: boolean; journal?: boolean;
+  graine: string; diff: string; version: string; params?: any; role?: string; serveur?: boolean; journal?: boolean; sortie?: string;
   limiteTicks?: number; limiteMin?: number; stagnationTicks?: number; jeuEval?: string | null; officielle?: boolean;
   memoire?: any; capture?: (obs: any, etatAvant: any, r: any) => void; surIntervalle?: (g: any, me: any, tick: number) => void;
 }
@@ -283,11 +283,14 @@ export async function jouer(o: Options) {
     part_rival: top ? +(100 * top.numTilesOwned() / L).toFixed(2) : 0, rang: ps.indexOf(me) + 1,
     debut: new Date(t0).toISOString(), fin: new Date().toISOString(), params, source: "Partie.ts",
   };
+  const envois = decisions.map((d) => ({ partie_id: partieId, tick: d.tick, etat: d.etat ?? {}, contexte_cle: d.contexte_cle, options: d.options ?? null,
+    action: d.action, action_params: { cible: d.cible ?? null, troupes: d.troupes ?? null, ...(d.action_params ? { choix: d.action_params } : {}) }, raison: d.raison, mode: d.mode ?? "fige" }));
   if (o.serveur) {
     await post("/api/partie", res);
-    for (const d of decisions) await post("/api/decision", { partie_id: partieId, tick: d.tick, etat: d.etat ?? {}, contexte_cle: d.contexte_cle, options: d.options ?? null,
-      action: d.action, action_params: { cible: d.cible ?? null, troupes: d.troupes ?? null, ...(d.action_params ? { choix: d.action_params } : {}) }, raison: d.raison, mode: d.mode ?? "fige" });
+    for (const e of envois) await post("/api/decision", e);
   }
+  // --sortie : exactement ce qui serait envoyé au serveur, pour un import ultérieur (exécution dans le cloud)
+  if (o.sortie) writeFileSync(o.sortie, JSON.stringify({ partie: res, decisions: envois }));
   return { ...res, n_decisions: decisions.length, decisions: o.journal ? decisions : undefined };
 }
 
@@ -295,12 +298,11 @@ function arg(n: string, d?: string) { const i = process.argv.indexOf("--" + n); 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   console.debug = () => {}; console.info = () => {}; console.warn = () => {};
   const log = console.log; console.log = () => {};
-  jouer({ graine: arg("graine", "g1")!, diff: arg("diff", "Easy")!, version: arg("version", "v0")!, role: arg("role"), serveur: process.argv.includes("--serveur"),
-    journal: process.argv.includes("--journal") || !!arg("sortie"), limiteTicks: arg("limite-ticks") ? +arg("limite-ticks")! : undefined, limiteMin: arg("limite-min") ? +arg("limite-min")! : undefined,
+  jouer({ graine: arg("graine", "g1")!, diff: arg("diff", "Easy")!, version: arg("version", "v0")!, role: arg("role"), serveur: process.argv.includes("--serveur"), sortie: arg("sortie"),
+    journal: process.argv.includes("--journal"), limiteTicks: arg("limite-ticks") ? +arg("limite-ticks")! : undefined, limiteMin: arg("limite-min") ? +arg("limite-min")! : undefined,
     stagnationTicks: arg("stagnation") ? +arg("stagnation")! : undefined, jeuEval: arg("jeu"), params: arg("params") ? JSON.parse(arg("params")!) : undefined })
     .then((r) => {
       // --sortie : résultat + décisions dans un fichier (exécution dans le cloud, importé ensuite par le PC)
-      const f = arg("sortie"); if (f) writeFileSync(f, JSON.stringify(r));
       log(JSON.stringify({ ...r, decisions: undefined }));
     }).catch((e) => { console.error(e); process.exit(1); });
 }
