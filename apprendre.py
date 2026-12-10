@@ -99,6 +99,7 @@ def muter(rng, parent, autre, reg):
     if p.get("guerreOn", 0) < 0.5: inactifs |= {"guerreNavires", "guerreMinCommerce", "guerreEvery"}
     if p.get("riposteOn", 0) < 0.5: inactifs |= {"riposteGarde", "riposteDelai", "riposteDuree"}
     if p.get("epargneOn", 0) < 0.5: inactifs |= {"siloVilles"}
+    if p.get("menaceOn", 0) < 0.5: inactifs |= {"menacePoids"}
     if p.get("modeOn", 0) < 0.5:
         inactifs |= {"coalAtk", "coalPression", "leaderCible", "survPression", "chuteSeuil", "chuteFenetre", "assautPart", "modeMin", "paixAttaquants"}
         if not ((parent.get("memoire") or {}).get("modes")):
