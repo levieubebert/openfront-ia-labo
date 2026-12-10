@@ -179,6 +179,7 @@ export async function jouer(o: Options) {
         navires: me.units(UnitType.Warship).length,
         niveauxVilles: me.units(UnitType.City).reduce((s, x) => s + x.level(), 0),
         niveauxSam: me.units(UnitType.SAMLauncher).reduce((s, x) => s + x.level(), 0),
+        couverture: couverture(),
         bombardiers: [...new Set(game.units(UnitType.AtomBomb, UnitType.HydrogenBomb, UnitType.MIRVWarhead)
           .filter((u) => u.owner() !== me && u.targetTile() !== undefined && game.owner(u.targetTile()!) === me).map((u) => u.owner().id()))],
         niveauxSilos: me.units(UnitType.MissileSilo).filter((u) => !u.isUnderConstruction()).reduce((s, u) => s + u.level(), 0),
@@ -199,6 +200,33 @@ export async function jouer(o: Options) {
   };
 
   // ---------------- exécution technique des actions abstraites
+  // ---- SAM : couvrir ce qui n'est pas encore protégé (villes et silos d'abord ; portée 70 au niveau 1, plus avec le niveau)
+  const VALEUR: [UnitType, number][] = [[UnitType.City, 3], [UnitType.MissileSilo, 3], [UnitType.Factory, 1], [UnitType.Port, 1], [UnitType.SAMLauncher, 1]];
+  const ouvrages = () => VALEUR.flatMap(([u, w]) => me.units(u).map((x) => ({ x: game.x(x.tile()), y: game.y(x.tile()), w: w * x.level() })));
+  const zonesSam = () => me.units(UnitType.SAMLauncher).map((s) => ({ x: game.x(s.tile()), y: game.y(s.tile()), r: game.config().samRange(s.level()) }));
+  const protege = (o: { x: number; y: number }, z: { x: number; y: number; r: number }[]) => z.some((s) => (s.x - o.x) * (s.x - o.x) + (s.y - o.y) * (s.y - o.y) <= s.r * s.r);
+  const couverture = () => {
+    const o = ouvrages(), z = zonesSam(); let tot = 0, ok = 0;
+    for (const x of o) { tot += x.w; if (protege(x, z)) ok += x.w; }
+    return tot ? ok / tot : 1;
+  };
+  const placerSam = (): boolean => {
+    const z = zonesSam(), nus = ouvrages().filter((o) => !protege(o, z));
+    if (!nus.length) return false;
+    const R = game.config().samRange(1), cands: [number, number][] = [];
+    for (let k = 0; k < 60; k++) {
+      const o = nus[rnd.nextInt(0, nus.length)];
+      const x = o.x + rnd.nextInt(-25, 26), y = o.y + rnd.nextInt(-25, 26);
+      if (!game.isValidCoord(x, y)) continue;
+      const t = game.ref(x, y);
+      if (game.owner(t) !== me || game.isBorder(t)) continue;
+      let sc = 0; for (const n of nus) if ((n.x - x) * (n.x - x) + (n.y - y) * (n.y - y) <= R * R) sc += n.w;
+      cands.push([sc, t]);
+    }
+    cands.sort((a, b) => b[0] - a[0]);
+    for (const [, t] of cands.slice(0, 15)) { const ok = me.canBuild(UnitType.SAMLauncher, t); if (ok !== false) { send({ type: "build_unit", unit: UnitType.SAMLauncher, tile: ok }); return true; } }
+    return false;
+  };
   // « cœur » : case de notre territoire la plus loin des frontières (villes), ou la plus sûre près des villes (SAM)
   const placerCoeur = (u: UnitType): boolean => {
     const tiles = [...me.tiles()], bord = [...me.borderTiles()];
@@ -222,6 +250,7 @@ export async function jouer(o: Options) {
     return false;
   };
   const construire = (u: UnitType, face?: string, place?: string, cible?: number): boolean => {
+    if (u === UnitType.SAMLauncher && placerSam()) return true;
     if (u === UnitType.Warship) {
       if (cible === undefined) return false;
       const ok = me.canBuild(u, cible); if (ok === false) return false;
@@ -271,6 +300,15 @@ export async function jouer(o: Options) {
   const ameliorer = (u: UnitType): boolean => {
     const ok = me.units(u).filter((x) => me.canUpgradeUnit(x));
     if (!ok.length) return false;
+    if (u === UnitType.SAMLauncher) {   // empiler le SAM qui protège le plus de valeur (portée et missiles en plus)
+      const o = ouvrages(); let best = ok[0], bv = -1;
+      for (const sm of ok) {
+        const x0 = game.x(sm.tile()), y0 = game.y(sm.tile()), r = game.config().samRange(sm.level() + 1);
+        let v = 0; for (const q of o) if ((q.x - x0) * (q.x - x0) + (q.y - y0) * (q.y - y0) <= r * r) v += q.w;
+        if (v > bv) { bv = v; best = sm; }
+      }
+      send({ type: "upgrade_structure", unit: u, unitId: best.id() }); return true;
+    }
     const bas = Math.min(...ok.map((x) => x.level()));
     const c = ok.filter((x) => x.level() === bas);
     const x = c[rnd.nextInt(0, c.length)];

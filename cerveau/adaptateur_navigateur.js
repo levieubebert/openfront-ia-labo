@@ -158,7 +158,7 @@
         silos: me.units("Missile Silo").length, postes: me.units("Defense Post").length, cotier,
         sams: me.units("SAM Launcher").length, bombesRecues, navires: me.units("Warship").length,
         bombardiers: [...bombardiers], niveauxSilos, lancementsPrets,
-        niveauxVilles: me.units("City").reduce((s, u) => s + u.level(), 0), niveauxSam: me.units("SAM Launcher").reduce((s, u) => s + u.level(), 0),
+        couverture: couverture(g, me), niveauxVilles: me.units("City").reduce((s, u) => s + u.level(), 0), niveauxSam: me.units("SAM Launcher").reduce((s, u) => s + u.level(), 0),
         attaquesRecues: me.incomingAttacks().map((a) => ({ de: sidVersId(a.attackerID), troupes: a.troops })),
         attaquesEnvoyees: me.outgoingAttacks().map((a) => ({ cible: a.targetID ? sidVersId(a.targetID) : null, troupes: a.troops })),
         allies: me.alliances().map((a) => ({ id: a.other, expire: a.expiresAt })),
@@ -175,6 +175,7 @@
   async function construire(g, me, unite, face, place, cible) {
     const R = P.rnd;
     let cands = [];
+    if (unite === "SAM Launcher" && await placerSam(g, me)) return true;
     if (unite === "Warship") {   // construit au port le plus proche, puis patrouille sur la zone visée
       if (cible == null) return false;
       const b = (await me.buildables(cible, ["Warship"]))[0];
@@ -262,12 +263,51 @@
     return 0;
   }
   // superposition : le bâtiment de ce type au niveau le plus bas, validé par le jeu (buildables → canUpgrade)
+  // ---- SAM : couvrir ce qui n'est pas encore protégé (villes et silos d'abord ; portée 70 au niveau 1, plus avec le niveau)
+  const VALEUR = [["City", 3], ["Missile Silo", 3], ["Factory", 1], ["Port", 1], ["SAM Launcher", 1]];
+  const porteeSam = (g, niv) => { try { return g.config().samRange(niv); } catch (e) { return 150 - 480 / (niv + 5); } };
+  function ouvrages(g, me) { return VALEUR.flatMap(([t, w]) => me.units(t).map((u) => ({ x: g.x(u.tile()), y: g.y(u.tile()), w: w * u.level() }))); }
+  function zonesSam(g, me) { return me.units("SAM Launcher").map((s) => ({ x: g.x(s.tile()), y: g.y(s.tile()), r: porteeSam(g, s.level()) })); }
+  const protege = (o, z) => z.some((s) => (s.x - o.x) * (s.x - o.x) + (s.y - o.y) * (s.y - o.y) <= s.r * s.r);
+  function couverture(g, me) {
+    const o = ouvrages(g, me), z = zonesSam(g, me); let tot = 0, ok = 0;
+    for (const x of o) { tot += x.w; if (protege(x, z)) ok += x.w; }
+    return tot ? ok / tot : 1;
+  }
+  async function placerSam(g, me) {
+    const z = zonesSam(g, me), nus = ouvrages(g, me).filter((o) => !protege(o, z));
+    if (!nus.length) return false;
+    const R = porteeSam(g, 1), sid = me.smallID(), cands = [];
+    for (let k = 0; k < 60; k++) {
+      const o = nus[P.rnd.entier(nus.length)];
+      const x = o.x + P.rnd.entier(51) - 25, y = o.y + P.rnd.entier(51) - 25;
+      if (!g.isValidCoord(x, y)) continue;
+      const t = g.ref(x, y);
+      if (g.ownerID(t) !== sid || g.isBorder(t)) continue;
+      let sc = 0; for (const n of nus) if ((n.x - x) * (n.x - x) + (n.y - y) * (n.y - y) <= R * R) sc += n.w;
+      cands.push([sc, t]);
+    }
+    cands.sort((a, b) => b[0] - a[0]);
+    for (const [, t] of cands.slice(0, 15)) {
+      const b = (await me.buildables(t, ["SAM Launcher"]))[0];
+      if (b && b.canBuild !== false) { emettre("build", "SAM Launcher", b.canBuild === true ? t : b.canBuild); return true; }
+    }
+    return false;
+  }
   async function ameliorer(g, me, type) {
     const us = me.units(type).filter((u) => !(typeof u.isUnderConstruction === "function" && u.isUnderConstruction()));
     if (!us.length) return false;
     const bas = Math.min(...us.map((u) => u.level()));
     const c = us.filter((u) => u.level() === bas);
-    const u = c[Math.floor(P.rnd() * c.length)];
+    let u = c[Math.floor(P.rnd() * c.length)];
+    if (type === "SAM Launcher") {   // empiler le SAM qui protège le plus de valeur
+      const o = ouvrages(g, me); let bv = -1;
+      for (const sm of us) {
+        const x0 = g.x(sm.tile()), y0 = g.y(sm.tile()), r = porteeSam(g, sm.level() + 1);
+        let v = 0; for (const q of o) if ((q.x - x0) * (q.x - x0) + (q.y - y0) * (q.y - y0) <= r * r) v += q.w;
+        if (v > bv) { bv = v; u = sm; }
+      }
+    }
     const b = (await me.buildables(u.tile(), [type]))[0];
     if (!b || b.canUpgrade === false || b.canUpgrade === undefined) return false;
     return emettre("upgrade", b.canUpgrade, type, 1);

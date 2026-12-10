@@ -450,9 +450,12 @@
         const menace = armes + 2 * (etat.bombesVues || 0);
         vSam = m.villes < p.samMinVilles ? 0 : menace === 0 ? 1 : Math.ceil(m.villes * p.samParVille * (1 + p.menacePoids * menace));
         vSam = Math.min(vSam, Math.ceil(m.villes * 0.75));
+        // menace réelle et villes / silos encore à découvert : un SAM de plus là où ça manque
+        if (menace > 0 && m.couverture !== undefined && m.couverture < 0.9) vSam = Math.max(vSam, (m.sams || 0) + 1);
         vSilo = vSilo && (menace > 0 || obs.joueurs.some((q) => q.vivant && !q.allie && q.type !== "Bot" && q.tuiles > m.tuiles * 1.5));
         if (tk % 600 === 0) note("menace", "menace nucléaire " + menace + " (" + armes + " ennemi(s) armé(s), " + (etat.bombesVues || 0) + " bombe(s) reçue(s)) → " + vSam + " SAM voulus" + (vSilo ? ", silo voulu" : ""));
       }
+      etat.samVoulu = vSam;
       if (p.samOn >= 0.5 && (m.sams || 0) < vSam && cS < Infinity) objectif = cS;
       else if (!m.silos && vSilo) {
         objectif = obs.couts.MissileSilo;
@@ -487,7 +490,7 @@
     } else if (p.samOn >= 0.5 && tk - etat.lastSam >= 20) {
       etat.lastSam = tk;
       const bombes = (m.bombesRecues || 0) > 0 && p.samSiBombes >= 0.5;
-      const voulu = m.villes >= p.samMinVilles ? Math.ceil(m.villes * p.samParVille) : 0;
+      const voulu = Math.max(m.villes >= p.samMinVilles ? Math.ceil(m.villes * p.samParVille) : 0, p.menaceOn >= 0.5 ? (etat.samVoulu || 0) : 0);
       if ((bombes || nSam < voulu) && m.or >= coutSam) {
         if (bombes && nSam > 0 && p.upgSam > 0 && m.or >= coutSam && nSam >= voulu) {
           actions.push({ type: "ameliorer", unite: "SAM Launcher" }); note("ameliorer_sam", "bombe en approche, SAM déjà en place : portée augmentée");
