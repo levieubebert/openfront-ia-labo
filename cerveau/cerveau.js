@@ -107,6 +107,9 @@
     // épargne : sans elle, l'or part en petites dépenses et on n'a jamais de quoi poser un SAM ou un silo
     epargneOn: P(0, 0, 1, "defense", "1 = mettre l'or de côté pour les SAM / le silo avant toute autre dépense"),
     siloVilles: P(6, 1, 40, "armes", "nombre de villes à partir duquel on veut un silo (dissuasion, riposte)"),
+    // adaptation à la partie : la défense anti-bombe suit la menace réelle (silos ennemis, bombes déjà reçues)
+    menaceOn: P(0, 0, 1, "defense", "1 = nombre de SAM et silo selon la menace nucléaire observée dans cette partie"),
+    menacePoids: P(0.5, 0, 3, "defense", "SAM en plus par unité de menace (pour 4 villes)"),
     // riposte nucléaire — idée de l'utilisateur : qui nous bombarde reçoit la plus grosse salve possible,
     // en saturant ses intercepteurs (n SAM prêts → n bombes A sur les SAM, puis la bombe H passe)
     riposteOn: P(0, 0, 1, "armes", "1 = riposte nucléaire maximale contre qui nous envoie une bombe"),
@@ -190,7 +193,7 @@
   function etatInitial() {
     return { lastAtk: -1e9, lastBuild: -1e9, lastBoat: -1e9, noWildUntil: -1, lastAsk: -1e9, lastLeader: -1e9,
       lastExtend: -1e9, lastNuke: -1e9, lastBoxBreak: -1e9, lastDefPost: -1e9, lastSam: -1e9, envoisLibres: 0,
-      mode: "expansion", modeDepuis: 0, histPart: [], lastPaix: -1e9, lastGuerre: -1e9, lastPatrouille: -1e9, riposte: null };
+      mode: "expansion", modeDepuis: 0, histPart: [], lastPaix: -1e9, lastGuerre: -1e9, lastPatrouille: -1e9, riposte: null, bombesVues: 0, nbBombes: 0 };
   }
 
   // memoire (facultative, figée pendant la partie pour la reproductibilité) :
@@ -435,10 +438,23 @@
     }
     // ---- épargne pour les SAM et le silo
     let objectif = 0;
+    const nb = m.bombesRecues || 0;
+    if (nb > (etat.nbBombes || 0)) etat.bombesVues = (etat.bombesVues || 0) + nb - (etat.nbBombes || 0);
+    etat.nbBombes = nb;
     if (p.epargneOn >= 0.5) {
-      const cS = (obs.couts && obs.couts.SAMLauncher) || Infinity, vSam = m.villes >= p.samMinVilles ? Math.ceil(m.villes * p.samParVille) : 0;
+      const cS = (obs.couts && obs.couts.SAMLauncher) || Infinity;
+      let vSam = m.villes >= p.samMinVilles ? Math.ceil(m.villes * p.samParVille) : 0, vSilo = m.villes >= p.siloVilles;
+      if (p.menaceOn >= 0.5) {
+        // menace de cette partie : ennemis (non alliés) qui ont des silos + bombes déjà reçues
+        const armes = obs.joueurs.filter((q) => q.vivant && !q.allie && (q.silos || 0) > 0).length;
+        const menace = armes + 2 * (etat.bombesVues || 0);
+        vSam = m.villes < p.samMinVilles ? 0 : menace === 0 ? 1 : Math.ceil((m.villes / 4) * p.samParVille * 4 * (1 + p.menacePoids * menace) / 4 * 4 / 4);
+        vSam = Math.min(vSam, Math.ceil(m.villes * 0.75));
+        vSilo = vSilo && (menace > 0 || obs.joueurs.some((q) => q.vivant && !q.allie && q.type !== "Bot" && q.tuiles > m.tuiles * 1.5));
+        if (tk % 600 === 0) note("menace", "menace nucléaire " + menace + " (" + armes + " ennemi(s) armé(s), " + (etat.bombesVues || 0) + " bombe(s) reçue(s)) → " + vSam + " SAM voulus" + (vSilo ? ", silo voulu" : ""));
+      }
       if (p.samOn >= 0.5 && (m.sams || 0) < vSam && cS < Infinity) objectif = cS;
-      else if (!m.silos && m.villes >= p.siloVilles) {
+      else if (!m.silos && vSilo) {
         objectif = obs.couts.MissileSilo;
         if (m.or >= objectif && tk - (etat.lastSilo || -1e9) >= 20) {
           etat.lastSilo = tk;
