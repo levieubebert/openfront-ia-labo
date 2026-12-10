@@ -46,6 +46,7 @@ export function chargerVersion(nom: string) {
 const UNITE: Record<string, UnitType> = {
   City: UnitType.City, Port: UnitType.Port, Factory: UnitType.Factory, "Defense Post": UnitType.DefensePost,
   "Missile Silo": UnitType.MissileSilo, "Atom Bomb": UnitType.AtomBomb, "Hydrogen Bomb": UnitType.HydrogenBomb,
+  "SAM Launcher": UnitType.SAMLauncher,
 };
 const TYPE = (q: any) => (q.type() === PlayerType.Bot ? "Bot" : q.type() === PlayerType.Nation ? "Nation" : "Human");
 
@@ -160,6 +161,9 @@ export async function jouer(o: Options) {
         id: me.id(), vivant: me.isAlive(), troupes: me.troops(), maxTroupes: game.config().maxTroops(me), tuiles: me.numTilesOwned(),
         or: Number(me.gold()), villes: me.unitCount(UnitType.City), ports: me.unitCount(UnitType.Port), usines: me.unitCount(UnitType.Factory),
         silos: me.units(UnitType.MissileSilo).length, postes: me.units(UnitType.DefensePost).length, cotier,
+        sams: me.units(UnitType.SAMLauncher).length,
+        bombesRecues: game.units(UnitType.AtomBomb, UnitType.HydrogenBomb, UnitType.MIRVWarhead)
+          .filter((u) => u.owner() !== me && u.targetTile() !== undefined && game.owner(u.targetTile()!) === me).length,
         attaquesRecues: me.incomingAttacks().map((a) => ({ de: a.attacker().isPlayer() ? a.attacker().id() : null, troupes: a.troops() })),
         attaquesEnvoyees: me.outgoingAttacks().map((a) => ({ cible: a.target().isPlayer() ? (a.target() as any).id() : null, troupes: a.troops() })),
         allies: me.alliances().map((a) => ({ id: a.other(me).id(), expire: a.expiresAt() })),
@@ -167,7 +171,7 @@ export async function jouer(o: Options) {
       },
       joueurs,
       couts: { City: cout(UnitType.City), Port: cout(UnitType.Port), Factory: cout(UnitType.Factory), DefensePost: cout(UnitType.DefensePost),
-        MissileSilo: cout(UnitType.MissileSilo), AtomBomb: cout(UnitType.AtomBomb), HydrogenBomb: cout(UnitType.HydrogenBomb) },
+        MissileSilo: cout(UnitType.MissileSilo), SAMLauncher: cout(UnitType.SAMLauncher), AtomBomb: cout(UnitType.AtomBomb), HydrogenBomb: cout(UnitType.HydrogenBomb) },
     };
   };
 
@@ -212,6 +216,15 @@ export async function jouer(o: Options) {
     }
     return 0;
   };
+  // superposition : améliore le bâtiment de ce type au niveau le plus bas (tirage reproductible parmi les ex aequo)
+  const ameliorer = (u: UnitType): boolean => {
+    const ok = me.units(u).filter((x) => me.canUpgradeUnit(x));
+    if (!ok.length) return false;
+    const bas = Math.min(...ok.map((x) => x.level()));
+    const c = ok.filter((x) => x.level() === bas);
+    const x = c[rnd.nextInt(0, c.length)];
+    send({ type: "upgrade_structure", unit: u, unitId: x.id() }); return true;
+  };
   const executer = (a: any) => {
     switch (a.type) {
       case "attaque": if (a.troupes >= 1) send({ type: "attack", targetID: a.cible, troops: a.troupes }); break;
@@ -221,6 +234,7 @@ export async function jouer(o: Options) {
       case "allianceProlonger": send({ type: "allianceExtension", recipient: a.joueur }); break;
       case "debarquement": debarquer(a); break;
       case "construire": for (const u of [a.unite, ...(a.sinon ?? [])]) if (construire(UNITE[u], a.face)) break; break;
+      case "ameliorer": for (const u of [a.unite, ...(a.sinon ?? [])]) if (ameliorer(UNITE[u])) break; break;
       case "bombe": {
         const cible = game.player(a.cible); const villes = cible.units(UnitType.City);
         if (villes.length) { const t = villes[Math.floor(a.choix * villes.length)].tile(); if (me.canBuild(UNITE[a.unite], t) !== false) send({ type: "build_unit", unit: UNITE[a.unite], tile: t }); }

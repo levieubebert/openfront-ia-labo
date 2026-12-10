@@ -82,6 +82,18 @@
     nukeShare: P(0.2, 0.05, 0.8, "armes", "… à partir de cette part de la carte chez le leader"),
     nukeEvery: P(50, 10, 1000, "armes", "ticks entre deux examens des bombes"),
     nukeMinCities: P(3, 0, 20, "armes", "villes minimum avant un silo"),
+    // intercepteurs (SAM) — idée de l'utilisateur, désactivés en v0 (samOn = 0)
+    samOn: P(0, 0, 1, "defense", "1 = construire des lance-missiles SAM (intercepteurs)"),
+    samParVille: P(0.25, 0, 2, "defense", "SAM voulus par ville"),
+    samMinVilles: P(4, 0, 30, "defense", "villes minimum avant le premier SAM"),
+    samSiBombes: P(1, 0, 1, "defense", "1 = SAM en priorité dès qu'une bombe vise notre territoire"),
+    // superposition / amélioration des bâtiments — idée de l'utilisateur, désactivée en v0 (upgPart = 0)
+    upgPart: P(0, 0, 1, "economie", "part des tours d'économie consacrée à superposer un bâtiment existant au lieu d'en poser un nouveau"),
+    upgVille: P(1, 0, 1, "economie", "poids : superposer les villes"),
+    upgUsine: P(0.5, 0, 1, "economie", "poids : superposer les usines"),
+    upgPort: P(0.3, 0, 1, "economie", "poids : superposer les ports"),
+    upgSam: P(1, 0, 1, "defense", "poids : superposer les SAM (portée 70 → 90 → ~102 aux niveaux 1/3/5)"),
+    upgSilo: P(0, 0, 1, "armes", "poids : superposer les silos"),
   };
   const PARAMS_DEFAUT = Object.fromEntries(Object.entries(REGISTRE).map(([k, v]) => [k, v.def]));
 
@@ -147,7 +159,7 @@
   // etat : état interne du cerveau (sérialisable), à repasser à chaque appel
   function etatInitial() {
     return { lastAtk: -1e9, lastBuild: -1e9, lastBoat: -1e9, noWildUntil: -1, lastAsk: -1e9, lastLeader: -1e9,
-      lastExtend: -1e9, lastNuke: -1e9, lastBoxBreak: -1e9, lastDefPost: -1e9, envoisLibres: 0 };
+      lastExtend: -1e9, lastNuke: -1e9, lastBoxBreak: -1e9, lastDefPost: -1e9, lastSam: -1e9, envoisLibres: 0 };
   }
 
   // memoire (facultative, figée pendant la partie pour la reproductibilité) :
@@ -297,9 +309,37 @@
         actions.push({ type: "construire", unite: "Defense Post", face: inc.de }); note("poste_defense", "attaque > " + p.defPosts + " de nos troupes", { cible: inc.de });
       }
     }
+    // ---- intercepteurs (SAM)
+    const nSam = m.sams || 0, coutSam = (obs.couts && obs.couts.SAMLauncher) || Infinity;
+    if (p.samOn >= 0.5 && tk - etat.lastSam >= 20) {
+      etat.lastSam = tk;
+      const bombes = (m.bombesRecues || 0) > 0 && p.samSiBombes >= 0.5;
+      const voulu = m.villes >= p.samMinVilles ? Math.ceil(m.villes * p.samParVille) : 0;
+      if ((bombes || nSam < voulu) && m.or >= coutSam) {
+        if (bombes && nSam > 0 && p.upgSam > 0 && m.or >= coutSam && nSam >= voulu) {
+          actions.push({ type: "ameliorer", unite: "SAM Launcher" }); note("ameliorer_sam", "bombe en approche, SAM déjà en place : portée augmentée");
+        } else {
+          actions.push({ type: "construire", unite: "SAM Launcher" }); note("construire_sam", bombes ? "bombe en approche" : "SAM " + nSam + "/" + voulu);
+        }
+      }
+    }
     // ---- économie
     if (tk - etat.lastBuild >= p.buildEvery) {
       etat.lastBuild = tk;
+      // superposition : une part des tours d'économie améliore un bâtiment existant (tirage seulement si activé : v0 inchangée)
+      if (p.upgPart > 0 && R() < p.upgPart) {
+        const poids = [["City", p.upgVille, m.villes, obs.couts.City], ["Factory", p.upgUsine, m.usines, obs.couts.Factory],
+          ["Port", p.upgPort, m.ports, obs.couts.Port], ["SAM Launcher", p.upgSam, nSam, coutSam], ["Missile Silo", p.upgSilo, m.silos, obs.couts.MissileSilo]]
+          .filter(([, w, n, c]) => w > 0 && n > 0 && m.or >= c);
+        if (poids.length) {
+          const tot = poids.reduce((a, x) => a + x[1], 0); let r = R() * tot, k = 0;
+          while (k < poids.length - 1 && (r -= poids[k][1]) > 0) k++;
+          const ordre = [poids[k], ...poids.filter((_, i) => i !== k)].map((x) => x[0]);
+          actions.push({ type: "ameliorer", unite: ordre[0], sinon: ordre.slice(1) });
+          note("ameliorer", "superposer plutôt que construire (part " + p.upgPart + ")", { options: ordre });
+          return { actions, decisions, etat };
+        }
+      }
       const villes = Math.max(1, m.villes);
       const voulu = [["Port", m.cotier ? Math.max(1, Math.ceil(villes * p.ports)) : 0, m.ports], ["Factory", Math.floor(villes * p.factories), m.usines]];
       voulu.sort((a, b) => a[2] / Math.max(1, a[1]) - b[2] / Math.max(1, b[1]));
@@ -323,7 +363,7 @@
     return "en_cours";
   }
 
-  const VERSION_CODE = "cerveau-2.0";
+  const VERSION_CODE = "cerveau-2.1";
   const api = { VERSION_CODE, REGISTRE, PARAMS_DEFAUT, bornerParams, rng, hash32, contexteCle, choisirDepart,
     etatInitial, decider, issueOfficielle };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

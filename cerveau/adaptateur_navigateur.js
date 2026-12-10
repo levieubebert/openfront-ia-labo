@@ -34,7 +34,7 @@
   const GESTIONNAIRES = {
     attack: "onSendAttackIntent", boat: "onSendBoatAttackIntent", build: "onBuildUnitIntent", spawn: "onSendSpawnIntentEvent",
     allyReq: "onSendAllianceRequest", allyReject: "onAllianceRejectUIEvent", allyBreak: "onBreakAllianceRequestUIEvent",
-    allyExtend: "onSendAllianceExtensionIntent",
+    allyExtend: "onSendAllianceExtensionIntent", upgrade: "onSendUpgradeStructureIntent",
   };
   function classesEvenements(bus) {
     let map = bus.listeners;
@@ -91,7 +91,14 @@
         peutDemanderAlliance: type !== "Bot" && !me.isAlliedWith(q) && !me.isRequestingAllianceWith(q),
         villes: type !== "Bot" ? q.units("City").length : 0 });
     }
-    const types = ["City", "Port", "Factory", "Defense Post", "Missile Silo", "Atom Bomb", "Hydrogen Bomb"];
+    const types = ["City", "Port", "Factory", "Defense Post", "Missile Silo", "SAM Launcher", "Atom Bomb", "Hydrogen Bomb"];
+    let bombesRecues = 0;
+    try {
+      for (const u of g.units("Atom Bomb", "Hydrogen Bomb", "MIRV Warhead")) {
+        const t = typeof u.targetTile === "function" ? u.targetTile() : undefined;
+        if (u.owner() !== me && t !== undefined && g.owner(t) === me) bombesRecues++;
+      }
+    } catch (e) { bombesRecues = 0; }
     const couts = Object.fromEntries((await me.buildables(undefined, types)).map((b) => [b.type, Number(b.cost)]));
     const sidVersId = (sid) => { const q = g.playerBySmallID(sid); return q && q.isPlayer && q.isPlayer() ? q.id() : null; };
     return {
@@ -100,6 +107,7 @@
         id: me.id(), vivant: me.isAlive(), troupes: me.troops(), maxTroupes: cfg.maxTroops(me), tuiles: me.numTilesOwned(),
         or: Number(me.gold()), villes: me.units("City").length, ports: me.units("Port").length, usines: me.units("Factory").length,
         silos: me.units("Missile Silo").length, postes: me.units("Defense Post").length, cotier,
+        sams: me.units("SAM Launcher").length, bombesRecues,
         attaquesRecues: me.incomingAttacks().map((a) => ({ de: sidVersId(a.attackerID), troupes: a.troops })),
         attaquesEnvoyees: me.outgoingAttacks().map((a) => ({ cible: a.targetID ? sidVersId(a.targetID) : null, troupes: a.troops })),
         allies: me.alliances().map((a) => ({ id: a.other, expire: a.expiresAt })),
@@ -107,7 +115,7 @@
       },
       joueurs,
       couts: { City: couts.City, Port: couts.Port, Factory: couts.Factory, DefensePost: couts["Defense Post"], MissileSilo: couts["Missile Silo"],
-        AtomBomb: couts["Atom Bomb"], HydrogenBomb: couts["Hydrogen Bomb"] },
+        SAMLauncher: couts["SAM Launcher"], AtomBomb: couts["Atom Bomb"], HydrogenBomb: couts["Hydrogen Bomb"] },
     };
   }
 
@@ -167,6 +175,17 @@
     }
     return 0;
   }
+  // superposition : le bâtiment de ce type au niveau le plus bas, validé par le jeu (buildables → canUpgrade)
+  async function ameliorer(g, me, type) {
+    const us = me.units(type).filter((u) => !(typeof u.isUnderConstruction === "function" && u.isUnderConstruction()));
+    if (!us.length) return false;
+    const bas = Math.min(...us.map((u) => u.level()));
+    const c = us.filter((u) => u.level() === bas);
+    const u = c[Math.floor(P.rnd() * c.length)];
+    const b = (await me.buildables(u.tile(), [type]))[0];
+    if (!b || b.canUpgrade === false || b.canUpgrade === undefined) return false;
+    return emettre("upgrade", b.canUpgrade, type, 1);
+  }
   async function executer(g, me, a) {
     switch (a.type) {
       case "attaque": if (a.troupes >= 1) emettre("attack", a.cible, Math.floor(a.troupes)); break;
@@ -176,6 +195,7 @@
       case "allianceProlonger": emettre("allyExtend", g.player(a.joueur)); break;
       case "debarquement": await debarquer(g, me, a); break;
       case "construire": for (const u of [a.unite, ...(a.sinon || [])]) if (await construire(g, me, u, a.face)) break; break;
+      case "ameliorer": for (const u of [a.unite, ...(a.sinon || [])]) if (await ameliorer(g, me, u)) break; break;
       case "bombe": {
         const villes = g.player(a.cible).units("City");
         if (villes.length) { const t = villes[Math.floor(a.choix * villes.length)].tile(); const [res] = await me.buildables(t, [a.unite]); if (res && res.canBuild !== false) emettre("build", a.unite, t); }
