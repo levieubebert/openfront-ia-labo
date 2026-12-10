@@ -10,6 +10,35 @@
   const EMPREINTE = "__EMPREINTE_CERVEAU__"; // remplacée par le serveur (sha256 de cerveau.js)
   if (window.__ofia) window.__ofia.arreter();
 
+  // ------------------------------------------------------------------ jeu actif même onglet caché
+  // En solo, le jeu avance grâce à une minuterie de la page (5 ms) que Chrome bride quand l'onglet est caché
+  // (1 fois par seconde, puis 1 fois par minute) : la partie se fige. On fait battre les minuteries courtes
+  // de la page dans un Worker, que Chrome ne bride pas. Les minuteries longues restent celles de la page.
+  (function horlogeNonBridee() {
+    const page = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
+    if (page.__ofiaHorloge) return;
+    try {
+      const w = new Worker(URL.createObjectURL(new Blob([
+        "const t = new Map(); onmessage = (e) => { const [op, id, ms] = e.data;" +
+        " if (op === 's') t.set(id, setInterval(() => postMessage(id), ms)); else { clearInterval(t.get(id)); t.delete(id); } };"],
+        { type: "text/javascript" })));
+      const cbs = new Map(); let n = 7e8;
+      w.onmessage = (e) => { const f = cbs.get(e.data); if (f) try { f(); } catch (err) { setTimeout(() => { throw err; }); } };
+      const siPage = page.setInterval.bind(page), ciPage = page.clearInterval.bind(page);
+      page.setInterval = function (fn, ms, ...args) {
+        if (typeof fn === "function" && (Number(ms) || 0) <= 50) {
+          const id = ++n; cbs.set(id, () => fn(...args)); w.postMessage(["s", id, Math.max(4, Number(ms) || 4)]); return id;
+        }
+        return siPage(fn, ms, ...args);
+      };
+      page.clearInterval = function (id) {
+        if (cbs.has(id)) { cbs.delete(id); w.postMessage(["c", id]); return; }
+        return ciPage(id);
+      };
+      page.__ofiaHorloge = true;
+    } catch (e) { console.warn("[ofia] horloge non bridée indisponible", e); }
+  })();
+
   // ------------------------------------------------------------------ liaison avec le serveur local
   function srv(methode, route, corps) {
     return new Promise((ok) => {

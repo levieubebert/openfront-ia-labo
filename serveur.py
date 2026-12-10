@@ -191,8 +191,9 @@ def construire_script():
 // @match        https://www.openfront.io/*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_registerMenuCommand
+// @grant        unsafeWindow
 // @connect      127.0.0.1
-// @run-at       document-idle
+// @run-at       document-start
 // @updateURL    http://127.0.0.1:8765/ofia.user.js
 // @downloadURL  http://127.0.0.1:8765/ofia.user.js
 // ==/UserScript==
