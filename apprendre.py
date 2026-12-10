@@ -393,6 +393,14 @@ def main():
     if cumul["n"]:
         journal.append(f"Force réelle de {champ} : {cumul['v']}/{cumul['n']} victoires sur départs frais ({cumul['v'] / cumul['n']:.0%}).")
     lancer.insert(0, ("frais", champ, "apprentissage"))
+    # versions proposées à la main (candidats.txt) : jouées dans cette génération, sur les mêmes départs frais
+    f_cand = os.path.join(ICI, "candidats.txt")
+    candidats = [l.strip() for l in open(f_cand, encoding="utf8") if l.strip()] if os.path.exists(f_cand) else []
+    candidats = [v for v in candidats if charger(v) and v != champ]
+    for v in candidats:
+        lancer.append(("frais", v, "apprentissage"))
+    if candidats:
+        journal.append("Candidates ajoutées à la main : " + ", ".join(candidats))
     # niveau suivant si la championne domine vraiment (≥ 70 % sur au moins 100 départs frais)
     nxt = SUIVANT.get(o.diff)
     if nxt and cumul["n"] >= 100 and cumul["v"] / cumul["n"] >= 0.7 and bilan(c, nxt, "regression").get(champ, {"n": 0})["n"] < 45:
@@ -501,6 +509,8 @@ def main():
         return
     with open(os.path.join(ICI, "apprentissage.md"), "a", encoding="utf8") as f:
         f.write(texte + "\n")
+    if os.path.exists(os.path.join(ICI, "candidats.txt")):
+        sh("git", "rm", "-q", "candidats.txt")
     sh("git", "add", "versions", "apprentissage.md", "champion.json", "modes_stats.json")
     sh("git", "commit", "-q", "-m", f"Apprentissage : génération {gen} sur départs frais (championne {champ})")
     sh("git", "push", "-q", "origin", "HEAD:main")

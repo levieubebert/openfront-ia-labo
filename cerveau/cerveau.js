@@ -115,6 +115,7 @@
     cibleOn: P(0, 0, 1, "diplomatie", "1 = désigner notre cible : nos alliés nations l'attaquent avec nous"),
     meneurDiplo: P(0, 0, 1, "diplomatie", "1 = quand on mène largement, alliance demandée à toutes les nations (elles ne bombardent pas un allié)"),
     meneurFacteur: P(3, 1.5, 6, "diplomatie", "on « mène » quand nos terres ≥ ce facteur × la médiane des 10 suivants (les nations réagissent à 6)"),
+    gardeMin: P(0, 0, 0.6, "attaque", "part minimale des troupes max gardée à la maison, toutes attaques confondues (0 = pas de garde)"),
     trahisonOff: P(0, 0, 1, "diplomatie", "1 = ne jamais rompre une alliance (les nations attaquent les traîtres)"),
     couronneOn: P(0, 0, 1, "diplomatie", "1 = attaquer le leader adverse qui s'échappe avec ≥ 12 % de ses troupes, pour que les nations s'y joignent"),
     // épargne : sans elle, l'or part en petites dépenses et on n'a jamais de quoi poser un SAM ou un silo
@@ -253,7 +254,26 @@
     return { voulu: libre ? voulu : etat.mode, attaquants: [...attaquants], pression, chute, part, leader, sig, appris: !!appris, regle };
   }
 
+  // garde de troupes : aucune vague (attaques + débarquements du même tour) ne fait descendre l'armée sous gardeMin × max
   function decider(obs, etat0, params, memoire) {
+    const r = deciderBrut(obs, etat0, params, memoire);
+    const p = bornerParams(params), m = obs.moi;
+    if (p.gardeMin > 0 && m && m.vivant) {
+      let dispo = m.troupes - p.gardeMin * m.maxTroupes;
+      const garde = [];
+      for (const a of r.actions) {
+        if ((a.type === "attaque" || a.type === "debarquement") && typeof a.troupes === "number") {
+          const t = Math.min(a.troupes, Math.max(0, dispo));
+          if (t < 1) continue;                     // vague annulée : l'armée resterait trop faible
+          dispo -= t; garde.push(t === a.troupes ? a : { ...a, troupes: t });
+        } else garde.push(a);
+      }
+      r.actions = garde;
+    }
+    return r;
+  }
+
+  function deciderBrut(obs, etat0, params, memoire) {
     const tk = obs.tick, m = obs.moi;
     let ctx = contexteCle(obs);
     const sur = memoire && memoire.surcharges && memoire.surcharges[ctx];
