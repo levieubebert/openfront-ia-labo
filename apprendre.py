@@ -209,6 +209,15 @@ def main():
     if not o.essai:
       json.dump({"diff": o.diff, "champion": champ, **sc, "reference_v0": ref, "maj": datetime.datetime.now(datetime.timezone.utc).isoformat()},
               open(os.path.join(ICI, "champion.json"), "w", encoding="utf8"), ensure_ascii=False, indent=1)
+    # bonnes / mauvaises décisions (IA et joueur), d'après les connaissances de la mémoire commune
+    try:
+        rows = c.execute("""SELECT contexte_cle, action, succes, n_parties FROM connaissances
+                            WHERE n_parties >= 2 AND action NOT LIKE 'ecrire%' ORDER BY confiance_basse DESC""").fetchall()
+        if rows:
+            journal.append("Décisions les plus sûres : " + "; ".join(f"{a} [{x}] {s:.0%} ({n} parties)" for x, a, s, n in rows[:5]))
+            journal.append("Décisions à éviter : " + "; ".join(f"{a} [{x}] {s:.0%} ({n} parties)" for x, a, s, n in sorted(rows, key=lambda r: r[2])[:5]))
+    except sqlite3.Error:
+        pass
     texte = "\n".join(journal)
     print(texte)
     if o.essai:
