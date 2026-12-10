@@ -158,7 +158,8 @@ def main():
                       open(os.path.join(ICI, "versions", nom + ".json"), "w", encoding="utf8"), ensure_ascii=False, indent=1)
         lancer.append((reg_graines, o.diff, nom, "apprentissage", "regression"))
         journal.append(f"- {nom} : {desc}")
-    json.dump({"diff": o.diff, "champion": champ, **sc, "reference_v0": ref, "maj": datetime.datetime.now(datetime.timezone.utc).isoformat()},
+    if not o.essai:
+      json.dump({"diff": o.diff, "champion": champ, **sc, "reference_v0": ref, "maj": datetime.datetime.now(datetime.timezone.utc).isoformat()},
               open(os.path.join(ICI, "champion.json"), "w", encoding="utf8"), ensure_ascii=False, indent=1)
     texte = "\n".join(journal)
     print(texte)
