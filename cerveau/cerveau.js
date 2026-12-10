@@ -104,6 +104,9 @@
     guerreNavires: P(2, 0, 10, "naval", "nombre de navires de guerre voulus"),
     guerreMinCommerce: P(2, 1, 20, "naval", "bateaux de commerce ennemis minimum dans la zone pour y aller"),
     guerreEvery: P(200, 50, 2000, "naval", "ticks entre deux déplacements de la patrouille vers la zone la plus fréquentée"),
+    // épargne : sans elle, l'or part en petites dépenses et on n'a jamais de quoi poser un SAM ou un silo
+    epargneOn: P(0, 0, 1, "defense", "1 = mettre l'or de côté pour les SAM / le silo avant toute autre dépense"),
+    siloVilles: P(6, 1, 40, "armes", "nombre de villes à partir duquel on veut un silo (dissuasion, riposte)"),
     // riposte nucléaire — idée de l'utilisateur : qui nous bombarde reçoit la plus grosse salve possible,
     // en saturant ses intercepteurs (n SAM prêts → n bombes A sur les SAM, puis la bombe H passe)
     riposteOn: P(0, 0, 1, "armes", "1 = riposte nucléaire maximale contre qui nous envoie une bombe"),
@@ -430,11 +433,27 @@
         }
       }
     }
+    // ---- épargne pour les SAM et le silo
+    let objectif = 0;
+    if (p.epargneOn >= 0.5) {
+      const cS = (obs.couts && obs.couts.SAMLauncher) || Infinity, vSam = m.villes >= p.samMinVilles ? Math.ceil(m.villes * p.samParVille) : 0;
+      if (p.samOn >= 0.5 && (m.sams || 0) < vSam && cS < Infinity) objectif = cS;
+      else if (!m.silos && m.villes >= p.siloVilles) {
+        objectif = obs.couts.MissileSilo;
+        if (m.or >= objectif && tk - (etat.lastSilo || -1e9) >= 20) {
+          etat.lastSilo = tk;
+          actions.push({ type: "construire", unite: "Missile Silo", ...(p.coeurOn >= 0.5 ? { place: "coeur" } : {}) }); note("silo", m.villes + " villes : silo pour dissuader et riposter");
+        }
+      }
+      if (objectif && tk % 300 === 0) note("epargne", "or mis de côté : " + Math.round(m.or) + " / " + Math.round(objectif));
+    }
+    const libre = (c) => !objectif || m.or - c >= objectif;
     // ---- poste de défense face à une grosse attaque
     if (p.defPosts > 0 && tk - etat.lastDefPost >= 20) {
       etat.lastDefPost = tk;
       const inc = m.attaquesRecues.filter((a) => joueurs.has(a.de)).sort((a, b) => b.troupes - a.troupes)[0];
-      if (inc && inc.troupes > m.troupes * p.defPosts && m.postes < m.villes && m.or >= obs.couts.DefensePost) {
+      if (inc && inc.troupes > m.troupes * p.defPosts && m.postes < m.villes && m.or >= obs.couts.DefensePost
+          && (libre(obs.couts.DefensePost) || inc.troupes > m.troupes)) {
         actions.push({ type: "construire", unite: "Defense Post", face: inc.de }); note("poste_defense", "attaque > " + p.defPosts + " de nos troupes", { cible: inc.de });
       }
     }
@@ -473,13 +492,13 @@
       }
     }
     // ---- économie
-    if (tk - etat.lastBuild >= p.buildEvery) {
+    if (tk - etat.lastBuild >= p.buildEvery && (!objectif || m.or > objectif)) {
       etat.lastBuild = tk;
       // superposition : une part des tours d'économie améliore un bâtiment existant (tirage seulement si activé : v0 inchangée)
       if (p.upgPart > 0 && R() < p.upgPart) {
         const poids = [["City", p.upgVille, m.villes, obs.couts.City], ["Factory", p.upgUsine, m.usines, obs.couts.Factory],
           ["Port", p.upgPort, m.ports, obs.couts.Port], ["SAM Launcher", p.upgSam, nSam, coutSam], ["Missile Silo", p.upgSilo, m.silos, obs.couts.MissileSilo]]
-          .filter(([, w, n, c]) => w > 0 && n > 0 && m.or >= c);
+          .filter(([u, w, n, c]) => w > 0 && n > 0 && m.or >= c && libre(c));
         if (poids.length) {
           const tot = poids.reduce((a, x) => a + x[1], 0); let r = R() * tot, k = 0;
           while (k < poids.length - 1 && (r -= poids[k][1]) > 0) k++;
@@ -493,8 +512,8 @@
       const voulu = [["Port", m.cotier ? Math.max(1, Math.ceil(villes * p.ports)) : 0, m.ports], ["Factory", Math.floor(villes * p.factories), m.usines]];
       voulu.sort((a, b) => a[2] / Math.max(1, a[1]) - b[2] / Math.max(1, b[1]));
       const choix = [];
-      for (const [u, n, a] of voulu) if (a < n && m.or >= obs.couts[u]) choix.push(u);
-      if (tk >= p.firstCityTick && m.or >= obs.couts.City) {
+      for (const [u, n, a] of voulu) if (a < n && m.or >= obs.couts[u] && libre(obs.couts[u])) choix.push(u);
+      if (tk >= p.firstCityTick && m.or >= obs.couts.City && libre(obs.couts.City)) {
         if (coeur && m.villes >= p.coeurVilles) {
           if (!choix.length) { actions.push({ type: "ameliorer", unite: "City" }); note("empiler_ville", "cœur : " + m.villes + " villes, on empile"); return { actions, decisions, etat }; }
         } else choix.push("City");
