@@ -130,6 +130,22 @@ def ligne(r):
     return {k: r[k] for k in r.keys()}
 
 
+# ---------------------------------------------------------------- mise en commun automatique (mémoire GitHub <-> PC)
+VERROU_COMMUN = threading.Lock()
+def mise_en_commun():
+    if not VERROU_COMMUN.acquire(blocking=False):
+        return
+    try:
+        time.sleep(5)   # laisse finir les dernières écritures de la partie
+        import cloud
+        cloud.synchroniser_memoire()
+        c = connexion(); c.execute("INSERT OR REPLACE INTO systeme VALUES ('derniere_mise_en_commun', ?)", (maintenant(),)); c.commit(); c.close()
+    except BaseException as e:   # sans réseau : la prochaine partie réessaiera, rien n'est perdu localement
+        print("mise en commun impossible :", e, flush=True)
+    finally:
+        VERROU_COMMUN.release()
+
+
 # ---------------------------------------------------------------- script navigateur (même cerveau.js que le simulateur)
 def empreinte_cerveau():
     # fins de ligne normalisées : même empreinte sous Windows (CRLF) et Linux/GitHub (LF)
@@ -248,6 +264,21 @@ def api_post(path, d):
                             (d["partie_id"], d["tick"], j("etat"), d.get("contexte_cle"), j("options"), d["action"],
                              j("action_params"), d.get("raison"), d.get("mode"), d.get("p_victoire"), maintenant()))
             return {"id": cur.lastrowid}
+        if path == "/api/observations":
+            # fin de partie navigateur : toutes les décisions notées (IA et joueur) en une fois, puis mise en commun GitHub
+            touches = set()
+            for o in d.get("observations") or []:
+                c.execute("""INSERT INTO observations (partie_id, tick, contexte_cle, action, horizon, valeur, detail, cree)
+                             VALUES (?,?,?,?,?,?,?,?)""",
+                          (d["partie_id"], o.get("tick"), o["contexte_cle"], o["action"], o.get("horizon"), o.get("valeur"),
+                           json.dumps(o.get("detail")) if o.get("detail") is not None else None, maintenant()))
+                touches.add((o["contexte_cle"], o["action"]))
+            for ctx_, act in touches:
+                maj_connaissance(c, ctx_, act)
+            c.commit()
+            if d.get("synchroniser"):
+                threading.Thread(target=mise_en_commun, daemon=True).start()
+            return {"observations": len(d.get("observations") or []), "connaissances_maj": len(touches)}
         if path == "/api/observation":
             # partage en temps réel : visible immédiatement par toutes les parties, avec sa confiance
             c.execute("""INSERT INTO observations (partie_id, tick, contexte_cle, action, horizon, valeur, detail, cree)

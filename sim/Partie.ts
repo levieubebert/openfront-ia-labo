@@ -292,7 +292,10 @@ export async function jouer(o: Options) {
     issue, resultat: issue === "victoire_confirmee" ? "victoire" : issue === "defaite_confirmee" ? "defaite" : "interrompue",
     victoire_reelle: issue === "victoire_confirmee" ? 1 : 0, victoire_predite: prediteA !== null ? 1 : 0,
     cause_fin: fin.vainqueur ? "vainqueur déclaré : " + fin.vainqueur.nom : fin.moiVivant === false ? "éliminé" : fin.interruption ?? "erreur",
-    detail_fin: { vainqueur_moteur: fin.vainqueur ?? null, predite_au_tick: prediteA, erreur: fin.erreur ?? null, limite: fin.interruption ?? null },
+    detail_fin: { vainqueur_moteur: fin.vainqueur ?? null, predite_au_tick: prediteA, erreur: fin.erreur ?? null, limite: fin.interruption ?? null,
+      // bâtiments réellement en jeu à la fin (nombre, niveau total) : vérifie que les décisions de construction aboutissent
+      unites: Object.fromEntries(Object.entries(UNITE).filter(([, u]) => ![UnitType.AtomBomb, UnitType.HydrogenBomb].includes(u))
+        .map(([nom, u]) => [nom, { n: me.units(u).length, niveaux: me.units(u).reduce((s, x) => s + x.level(), 0) }])) },
     ticks: game.ticks(), duree_s: (Date.now() - t0) / 1000, part_finale: +(100 * me.numTilesOwned() / L).toFixed(2),
     part_rival: top ? +(100 * top.numTilesOwned() / L).toFixed(2) : 0, rang: ps.indexOf(me) + 1,
     debut: new Date(t0).toISOString(), fin: new Date().toISOString(), params, source: "Partie.ts",

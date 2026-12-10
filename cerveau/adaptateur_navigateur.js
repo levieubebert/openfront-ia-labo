@@ -268,6 +268,7 @@
       if (tk - P.dernierAppel >= 10) {
         P.dernierAppel = tk;
         const obs = await observer(g, me);
+        P.derniereObs = obs;
         const r = C.decider(obs, P.etat, P.params, P.memoire);
         P.etat = r.etat;
         for (const a of r.actions) {
@@ -317,6 +318,11 @@
       role: config.role || "reference", officielle: 0, graine: P.graine, resultat: "en_cours", issue: "en_cours", debut: new Date().toISOString(), params: P.params, source: "ofia.user.js" });
     log(`Nouvelle partie ${P.diff} · ${P.carte} · version ${config.version}`);
   }
+  function unitesFinales(me) {
+    const out = {};
+    try { for (const t of ["City", "Factory", "Port", "SAM Launcher", "Missile Silo", "Defense Post"]) { const us = me.units(t); out[t] = { n: us.length, niveaux: us.reduce((s, u) => s + (u.level ? u.level() : 1), 0) }; } } catch (e) {}
+    return out;
+  }
   async function terminer(fin) {
     if (!P || P.fini) return;
     P.fini = true;
@@ -326,12 +332,20 @@
     const res = { id: P.id, env: "navigateur", issue, resultat: issue === "victoire_confirmee" ? "victoire" : issue === "defaite_confirmee" ? "defaite" : "interrompue",
       victoire_reelle: issue === "victoire_confirmee" ? 1 : 0, victoire_predite: P.predite !== null ? 1 : 0,
       cause_fin: fin.vainqueur ? "vainqueur déclaré : " + fin.vainqueur.nom : fin.moiVivant === false ? "éliminé" : fin.interruption || "erreur",
-      detail_fin: { vainqueur_moteur: fin.vainqueur || null, erreurs_actions: P.erreursActions || 0, predite_au_tick: P.predite, erreur: fin.erreur || null, limite: fin.interruption || null, note: fin.note || null },
+      detail_fin: { vainqueur_moteur: fin.vainqueur || null, erreurs_actions: P.erreursActions || 0, predite_au_tick: P.predite, erreur: fin.erreur || null, limite: fin.interruption || null, note: fin.note || null,
+        actions_joueur: P.nHumain || 0, unites: unitesFinales(me) },
       ticks: g ? g.ticks() : null, duree_s: (Date.now() - P.t0) / 1000, part_finale: P.part != null ? +(100 * P.part).toFixed(2) : null,
       part_rival: P.partRival != null ? +(100 * P.partRival).toFixed(2) : null, rang: P.rang ?? null, fin: new Date().toISOString(),
       spawn_x: P.spawn ? P.spawn[0] : null, spawn_y: P.spawn ? P.spawn[1] : null };
     const r = await srv("POST", "/api/partie", res);
     log(`Fin : ${issue}${r.ok ? "" : " (NON ENREGISTRÉE : " + (r.erreur || r.statut) + ")"}`);
+    // bonnes / mauvaises décisions (IA et joueur), notées par le même code que dans le simulateur
+    try {
+      const gagne = issue === "victoire_confirmee" ? true : issue === "defaite_confirmee" ? false : null;
+      const obsv = C.evaluerDecisions(P.decisions, P.hist.map(([t, x]) => [t, x]), gagne);
+      const e = await srv("POST", "/api/observations", { partie_id: P.id, observations: obsv, synchroniser: issue !== "en_cours" });
+      log(`📝 ${P.decisions.length} décisions notées (${P.nHumain || 0} de toi) → ${e.ok ? "mémoire, mise en commun GitHub lancée" : "ÉCHEC " + (e.erreur || e.statut)}`);
+    } catch (err) { log("notation impossible : " + err.message); }
     etat("Partie terminée : " + issue);
     if (config.enchainer && !config.pause) setTimeout(() => { location.href = "https://openfront.io/"; }, 4000);
   }
@@ -455,7 +469,8 @@
         <div class="kv"><span>⚔️ Troupes</span><b>${Math.round(tr * 100)} %</b></div><div class="bar tr"><i style="width:${Math.min(100, tr * 100)}%"></i></div>
         <div class="kv"><span>🏅 Rang</span><b>${P && P.rang ? P.rang : "—"}</b></div>
         <div class="kv"><span>🎚 Niveau</span><b>${P ? NOM_DIFF[P.diff] || P.diff : "—"}</b></div>
-        <div class="kv"><span>🧠 Décisions notées</span><b>${P ? P.decisions.length : 0}</b></div>
+        <div class="kv"><span>🧠 Décisions notées</span><b>${P ? P.decisions.length : 0}${P && P.nHumain ? " (dont " + P.nHumain + " de toi)" : ""}</b></div>
+        <div class="kv"><span>🛡 Intercepteurs SAM</span><b>${P && P.derniereObs ? P.derniereObs.moi.sams : "—"}${P && P.params && P.params.samOn < 0.5 ? " (désactivés dans " + config.version + ")" : ""}</b></div>
         <div class="kv"><span>⏱ Durée</span><b>${P ? Math.round((Date.now() - P.t0) / 60000) + " min" : "—"}</b></div>
         <div class="act">${ligneEtat || "En attente d'une partie solo"}</div>
         ${P && P.assistee ? `<div class="warn">🤚 Partie assistée : ne compte pas dans les statistiques</div>` : ""}
@@ -545,12 +560,42 @@
   }
   // tes propres actions dans la partie (clic d'attaque, construction…) → partie assistée automatiquement
   let iaEmet = false;
+  // décrit une action du joueur sans rien de personnel : type d'action, type de cible, quantité
+  function noterActionHumaine(ev) {
+    const k = Object.entries(EV).find(([, K]) => K === ev.constructor)?.[0];
+    if (!k || k === "spawn") return;
+    const g = ctx.game, obs = P.derniereObs;
+    if (!obs) return;
+    const joueur = (x) => { try { return x == null ? null : typeof x === "object" ? x : g.player(x); } catch (e) { return null; } };
+    let action = "humain:" + k, cible = null, troupes = null;
+    if (k === "attack") {
+      const q = joueur(ev.targetID); cible = q && q.id ? q.id() : null; troupes = ev.troops ?? null;
+      action = "humain:" + (cible === null ? "attaque_libre" : TYPE(q) === "Bot" ? "attaque_bot" : "attaque_nation");
+    } else if (k === "boat") { action = "humain:debarquement"; troupes = ev.troops ?? null; }
+    else if (k === "build") { const u = String(ev.unit); action = "humain:" + (/bomb|warhead/i.test(u) ? "bombe_" : "construire_") + u.replace(/\s+/g, "_"); }
+    else if (k === "upgrade") action = "humain:ameliorer_" + String(ev.unitType).replace(/\s+/g, "_");
+    else if (k === "allyReq") action = "humain:alliance_demander";
+    else if (k === "allyReject") action = "humain:alliance_refuser";
+    else if (k === "allyBreak") action = "humain:alliance_rompre";
+    else if (k === "allyExtend") action = "humain:alliance_prolonger";
+    const tk = g.ticks();
+    const d = { tick: tk, action, raison: "action du joueur", contexte_cle: C.contexteCle({ ...obs, tick: tk }) + (P.etat.mode && P.params.modeOn >= 0.5 ? "|" + P.etat.mode : ""), cible, troupes,
+      etat: { part: obs.moi.tuiles / obs.terres, troupes: obs.moi.troupes / obs.moi.maxTroupes, or: obs.moi.or, villes: obs.moi.villes } };
+    P.decisions.push(d); P.nHumain = (P.nHumain || 0) + 1;
+    srv("POST", "/api/decision", { partie_id: P.id, tick: tk, etat: d.etat, contexte_cle: d.contexte_cle, action, action_params: { cible, troupes }, raison: d.raison, mode: "humain" });
+  }
+
   function surveillerHumain(bus) {
     if (bus.__ofiaHumain) return;
     bus.__ofiaHumain = true;
     const orig = bus.emit.bind(bus);
     bus.emit = function (ev) {
-      try { if (!iaEmet && ev && Object.values(EV).includes(ev.constructor) && P && !P.fini && !P.assistee) marquerAssistee("action de ta part détectée"); } catch (e) {}
+      try {
+        if (!iaEmet && ev && Object.values(EV).includes(ev.constructor) && P && !P.fini) {
+          if (!P.assistee) marquerAssistee("action de ta part détectée");
+          noterActionHumaine(ev);
+        }
+      } catch (e) {}
       return orig(ev);
     };
   }

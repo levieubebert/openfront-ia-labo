@@ -415,9 +415,41 @@
     return "en_cours";
   }
 
+  // ------------------------------------------------------------------ bonnes / mauvaises décisions
+  // Note chaque décision (de l'IA ou du joueur) d'après ce qui s'est passé ensuite :
+  //   court (300 ticks) et moyen (1500 ticks) : la part de carte a-t-elle monté (1), baissé (0) ou peu bougé (0,5) ?
+  //   final : la partie a-t-elle été gagnée (victoire annoncée par le jeu) ?
+  // Regroupé par (situation, action, horizon) : une observation par partie, pas une par décision.
+  // decisions : [{ tick, contexte_cle, action }] · hist : [[tick, part], …] croissant · gagne : true / false / null (inconnu)
+  const HORIZONS = { court: 300, moyen: 1500 };
+  function evaluerDecisions(decisions, hist, gagne) {
+    const partA = (t) => { let v = null; for (const [tk, x] of hist) { if (tk > t) return v === null ? x : v; v = x; } return v; };
+    const apres = (t) => { for (const [tk, x] of hist) if (tk >= t) return x; return null; };
+    const groupes = new Map();
+    const ajouter = (ctx, action, horizon, v) => {
+      const k = ctx + " " + action + " " + horizon;
+      const g = groupes.get(k) || { contexte_cle: ctx, action, horizon, s: 0, n: 0 };
+      g.s += v; g.n++; groupes.set(k, g);
+    };
+    for (const d of decisions) {
+      if (!d.contexte_cle || !d.action || d.action === "changement_mode") continue;
+      const p0 = partA(d.tick);
+      if (p0 === null) continue;
+      for (const [h, dt] of Object.entries(HORIZONS)) {
+        const p1 = apres(d.tick + dt);
+        if (p1 === null) continue;
+        const delta = p1 - p0;
+        ajouter(d.contexte_cle, d.action, h, delta > 0.002 ? 1 : delta < -0.002 ? 0 : 0.5);
+      }
+      if (gagne === true || gagne === false) ajouter(d.contexte_cle, d.action, "final", gagne ? 1 : 0);
+    }
+    return [...groupes.values()].map((g) => ({ contexte_cle: g.contexte_cle, action: g.action, horizon: g.horizon,
+      valeur: +(g.s / g.n).toFixed(3), detail: { decisions: g.n } }));
+  }
+
   const VERSION_CODE = "cerveau-2.2";
   const api = { VERSION_CODE, REGISTRE, PARAMS_DEFAUT, bornerParams, rng, hash32, contexteCle, choisirDepart,
-    etatInitial, decider, issueOfficielle, situation };
+    etatInitial, decider, issueOfficielle, situation, evaluerDecisions };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else racine.OFIA_CERVEAU = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
