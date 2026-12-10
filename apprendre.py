@@ -189,7 +189,7 @@ def stats_modes(c, donnees):
 
 def zones_depart(c, diff, min_n=8):
     """Taux de victoire par zone de départ (cases de 400×400), toutes versions confondues, lissé ; écart à la moyenne."""
-    rows = c.execute("""SELECT spawn_x, spawn_y, issue FROM parties WHERE env='simulateur' AND difficulte=? AND spawn_x IS NOT NULL
+    rows = c.execute("""SELECT spawn_x, spawn_y, issue FROM parties WHERE env IN ('simulateur','navigateur') AND difficulte=? AND spawn_x IS NOT NULL
                         AND issue IN ('victoire_confirmee','defaite_confirmee','interrompue')""", (diff,)).fetchall()
     if not rows:
         return {}
@@ -201,10 +201,33 @@ def zones_depart(c, diff, min_n=8):
     return {k: round((v + 2 * moy) / (n + 2) - moy, 3) for k, (n, v) in z.items() if n >= min_n}
 
 
+def taux_apparies(c, diff):
+    """{version: écart de taux de victoire avec la championne testée sur les mêmes départs frais}.
+    Sans départs frais encore, on retombe sur les départs habituels (taux bruts)."""
+    out = {}
+    jeux = [r[0] for r in c.execute("SELECT DISTINCT jeu_eval FROM parties WHERE jeu_eval LIKE 'frais-%' AND difficulte=?", (diff,))]
+    hist = {}
+    try:
+        hist = json.load(open(os.path.join(ICI, "champion.json"), encoding="utf8")).get("historique", {})
+    except (OSError, ValueError):
+        pass
+    for j in jeux:
+        b = bilan(c, diff, j); ref = hist.get(j)
+        if ref not in b or b[ref]["n"] < 40:
+            continue
+        r0 = b[ref]["v"] / b[ref]["n"]
+        for v, s_ in b.items():
+            if v != ref and s_["n"] >= 40 and charger(v):
+                out.setdefault(v, []).append(s_["v"] / s_["n"] - r0)
+    if out:
+        return {v: sum(l) / len(l) for v, l in out.items()}
+    return {v: s_["v"] / s_["n"] for v, s_ in bilan(c, diff, "regression").items() if s_["n"] >= 45 and charger(v)}
+
+
 def directions(complets, champ_p, reg):
     """Recherche guidée : pour chaque réglage, taux de victoire moyen des versions testées au-dessus / en dessous
     de la valeur de la championne. Renvoie [(écart, réglage, sens)] trié par force de l'indice."""
-    taux = {v: s["v"] / s["n"] for v, s in complets.items()}
+    taux = complets
     params = {v: (charger(v) or {}).get("params", {}) for v in complets}
     out = []
     for k, r in reg.items():
@@ -323,31 +346,60 @@ def main():
     reg = registre()["r"]
     # interrupteurs (0/1) : basculés, jamais mis à une valeur intermédiaire
     BASCULES.update(k for k, r in reg.items() if r["min"] == 0 and r["max"] == 1 and (k.endswith("On") or k.endswith("Off") or str(r.get("aide", "")).startswith("1 =")))
-    b = bilan(c, o.diff, "regression")
-    complets = {v: s for v, s in b.items() if s["n"] >= 45 and charger(v)}
-    if not complets:
-        print("Pas encore de version mesurée sur les 50 départs.")
-        return
-    classement = sorted(complets.items(), key=lambda kv: (-kv[1]["v"] / kv[1]["n"], kv[1]["tick"]))
-    champ, sc = classement[0]
-    deuxieme = classement[1][0] if len(classement) > 1 else None
-    ref = complets.get("v0", {"v": 0, "n": 50})
-    journal = [f"\n## {datetime.datetime.now(datetime.timezone.utc):%Y-%m-%d %H:%M} UTC · {o.diff}",
-               "Classement (victoires confirmées / départs) : " + ", ".join(f"{v} {s['v']}/{s['n']}" for v, s in classement[:8])]
-
+    # ---- sélection sur départs FRAIS : chaque génération est jouée, championne comprise, sur 50 départs jamais vus.
+    # La championne ne change que si une variante la bat sur ces mêmes départs (pas de « par cœur » des 50 mêmes départs).
+    f_ch = os.path.join(ICI, "champion.json")
+    etat = json.load(open(f_ch, encoding="utf8")) if os.path.exists(f_ch) else {}
+    journal = [f"\n## {datetime.datetime.now(datetime.timezone.utc):%Y-%m-%d %H:%M} UTC · {o.diff}"]
     lancer = []
-    # confirmation du champion sur des départs jamais vus (évite d'apprendre par cœur les 50 départs)
-    bi = bilan(c, o.diff, "inedit")
-    if champ != "v0" and sc["v"] - ref["v"] >= 5 and bi.get(champ, {"n": 0})["n"] < 45:
-        lancer.append((ined_graines, o.diff, champ, "confirmation", "inedit"))
-        if bi.get("v0", {"n": 0})["n"] < 45:
-            lancer.append((ined_graines, o.diff, "v0", "confirmation", "inedit"))
-        journal.append(f"Champion {champ} ({sc['v']}/{sc['n']} contre {ref['v']}/{ref['n']} pour v0) : confirmation sur 50 départs inédits.")
-    # niveau suivant si le champion domine le niveau actuel
+    MARGE = 3                                             # victoires d'avance exigées sur les mêmes 50 départs
+    if etat.get("jeu_en_cours") and etat.get("diff", o.diff) == o.diff:
+        jeu = etat["jeu_en_cours"]; b = bilan(c, o.diff, jeu)
+        champ = etat["champion"]
+        mesurees = {v: s_ for v, s_ in b.items() if v in etat.get("testees", []) and s_["n"] >= 40}
+        if champ not in mesurees:
+            print(f"{jeu} : la championne {champ} n'est pas encore mesurée ; on attend.")
+            return
+        sc = mesurees[champ]
+        classement = sorted(mesurees.items(), key=lambda kv: (-kv[1]["v"] / kv[1]["n"], kv[1]["tick"]))
+        journal.append(f"Départs frais {jeu} : " + ", ".join(f"{v} {s_['v']}/{s_['n']}" for v, s_ in classement))
+        meilleur, sm = classement[0]
+        deuxieme = next((v for v, _ in classement if v != champ), None)
+        if meilleur != champ and sm["v"] * sc["n"] - sc["v"] * sm["n"] >= MARGE * sc["n"]:
+            journal.append(f"Nouvelle championne : {meilleur} ({sm['v']}/{sm['n']}) bat {champ} ({sc['v']}/{sc['n']}) sur les mêmes départs.")
+            deuxieme = next((v for v, _ in classement if v != meilleur), None)
+            champ, sc = meilleur, sm
+        else:
+            journal.append(f"{champ} reste championne ({sc['v']}/{sc['n']}) : aucune variante ne la bat d'au moins {MARGE} victoires.")
+    else:
+        # amorçage : les meilleures versions connues (mesurées sur les 50 départs habituels) passent sur des départs frais
+        b = bilan(c, o.diff, "regression")
+        complets_r = {v: s_ for v, s_ in b.items() if s_["n"] >= 45 and charger(v)}
+        if not complets_r:
+            print("Pas encore de version mesurée.")
+            return
+        cl = sorted(complets_r.items(), key=lambda kv: (-kv[1]["v"] / kv[1]["n"], kv[1]["tick"]))
+        champ, sc = cl[0]; deuxieme = cl[1][0] if len(cl) > 1 else None; classement = cl
+        journal.append("Passage aux départs frais. Anciennes mesures (départs habituels, optimistes) : " + ", ".join(f"{v} {s_['v']}/{s_['n']}" for v, s_ in cl[:6]))
+        for v, _ in cl[1:4]:
+            lancer.append(("frais", v, "apprentissage"))
+        if champ != "v0":
+            lancer.append(("frais", "v0", "apprentissage"))
+    # bilan cumulé de la championne sur tous les départs frais (sa vraie force)
+    cumul = {"v": 0, "n": 0}
+    for (jeu_,) in c.execute("SELECT DISTINCT jeu_eval FROM parties WHERE jeu_eval LIKE 'frais-%' AND difficulte=?", (o.diff,)):
+        s_ = bilan(c, o.diff, jeu_).get(champ)
+        if s_: cumul["v"] += s_["v"]; cumul["n"] += s_["n"]
+    if cumul["n"]:
+        journal.append(f"Force réelle de {champ} : {cumul['v']}/{cumul['n']} victoires sur départs frais ({cumul['v'] / cumul['n']:.0%}).")
+    lancer.insert(0, ("frais", champ, "apprentissage"))
+    # niveau suivant si la championne domine vraiment (≥ 70 % sur au moins 100 départs frais)
     nxt = SUIVANT.get(o.diff)
-    if nxt and sc["v"] / sc["n"] >= 0.7 and bilan(c, nxt, "regression").get(champ, {"n": 0})["n"] < 45:
+    if nxt and cumul["n"] >= 100 and cumul["v"] / cumul["n"] >= 0.7 and bilan(c, nxt, "regression").get(champ, {"n": 0})["n"] < 45:
         lancer.append((reg_graines, nxt, champ, "essai-e3", "regression"))
-        journal.append(f"{champ} gagne {sc['v']}/{sc['n']} en {o.diff} : test en {nxt}.")
+        journal.append(f"{champ} gagne {cumul['v'] / cumul['n']:.0%} en {o.diff} : test en {nxt}.")
+    # réglages : effet mesuré à départs égaux (écart avec la championne du même jeu de départs)
+    complets = taux_apparies(c, o.diff)
 
     # nouvelle génération
     gens = [int(os.path.basename(f)[1:4]) for f in glob.glob(os.path.join(ICI, "versions", "g[0-9][0-9][0-9]*.json"))]
@@ -356,6 +408,7 @@ def main():
     parent, autre = charger(champ), charger(deuxieme) if deuxieme else None
     # meilleure version qui change de stratégie : on lui apprend quel mode choisir selon la situation
     stats = stats_modes(c, o.donnees)
+    classement = [(champ, sc)] + [x for x in classement if x[0] != champ]
     a_modes = [v for v, s in classement if (charger(v)["params"].get("modeOn", 0) >= 0.5)]
     table = table_apprise(stats)
     journal.append(f"Choix du mode : {len(stats)} situations observées, {len(table)} avec un mode nettement meilleur" +
@@ -363,6 +416,12 @@ def main():
     dirs = directions(complets, parent["params"], reg)
     if dirs:
         journal.append("Recherche guidée (réglage → sens, gain moyen observé) : " + ", ".join(f"{k} {'↑' if s_ > 0 else '↓'} {e:+.0%}" for e, k, s_ in dirs[:6]))
+    # parties jouées par l'utilisateur dans son navigateur (vrai jeu) : bilan par version
+    nav = c.execute("""SELECT substr(version_cerveau,1,instr(version_cerveau,'/')-1), role, SUM(issue='victoire_confirmee'), COUNT(*)
+                       FROM parties WHERE env='navigateur' AND difficulte=? AND issue IN ('victoire_confirmee','defaite_confirmee')
+                       GROUP BY 1, 2 ORDER BY MAX(debut) DESC""", (o.diff,)).fetchall()
+    if nav:
+        journal.append("Navigateur (vrai jeu) : " + ", ".join(f"{v} {'assistée' if r == 'assistee' else 'seule'} {w}/{n}" for v, r, w, n in nav[:6]))
     nb_h, profil = profil_humain(c, o.donnees)
     if profil:
         journal.append(f"Style de l'utilisateur ({nb_h} partie(s) assistée(s) gagnée(s)) : " + ", ".join(f"{k} {v:.0f}" for k, v in sorted(profil.items(), key=lambda kv: -kv[1])[:6]))
@@ -413,11 +472,18 @@ def main():
                        "cree": datetime.datetime.now(datetime.timezone.utc).isoformat(), "description": desc,
                        "changements": chang, "params": p, "memoire": mem},
                       open(os.path.join(ICI, "versions", nom + ".json"), "w", encoding="utf8"), ensure_ascii=False, indent=1)
-        lancer.append((reg_graines, o.diff, nom, "apprentissage", "regression"))
+        lancer.append(("frais", nom, "apprentissage"))
         journal.append(f"- {nom} : {desc}")
+    jeu_n = f"frais-{gen:03d}"
+    graines_n = [f"f{gen:03d}-{k:02d}" for k in range(1, 51)]
+    lancer = [(graines_n, o.diff, x[1], x[2], jeu_n) if x[0] == "frais" else x for x in lancer]
+    testees = [x[2] for x in lancer if x[4] == jeu_n]
+    journal.append(f"Génération {gen} jouée sur 50 départs frais ({jeu_n}) : " + ", ".join(testees))
+    hist = dict(etat.get("historique", {})); hist[jeu_n] = champ
     if not o.essai:
-      json.dump({"diff": o.diff, "champion": champ, **sc, "reference_v0": ref, "maj": datetime.datetime.now(datetime.timezone.utc).isoformat()},
-              open(os.path.join(ICI, "champion.json"), "w", encoding="utf8"), ensure_ascii=False, indent=1)
+        json.dump({"diff": o.diff, "champion": champ, "mesure": sc, "force_reelle": cumul, "jeu_en_cours": jeu_n, "testees": testees,
+                   "historique": hist, "maj": datetime.datetime.now(datetime.timezone.utc).isoformat()},
+                  open(f_ch, "w", encoding="utf8"), ensure_ascii=False, indent=1)
     # bonnes / mauvaises décisions (IA et joueur), d'après les connaissances de la mémoire commune
     try:
         rows = c.execute("""SELECT contexte_cle, action, succes, n_parties FROM connaissances
@@ -436,7 +502,7 @@ def main():
     with open(os.path.join(ICI, "apprentissage.md"), "a", encoding="utf8") as f:
         f.write(texte + "\n")
     sh("git", "add", "versions", "apprentissage.md", "champion.json", "modes_stats.json")
-    sh("git", "commit", "-q", "-m", f"Apprentissage : génération {gen} (champion {champ} {sc['v']}/{sc['n']})")
+    sh("git", "commit", "-q", "-m", f"Apprentissage : génération {gen} sur départs frais (championne {champ})")
     sh("git", "push", "-q", "origin", "HEAD:main")
     for x in lancer:
         dispatch(*x, essai=False)
