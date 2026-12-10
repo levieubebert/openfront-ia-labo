@@ -1,0 +1,34 @@
+name: apprendre
+# Boucle d'apprentissage autonome : quand les lots sont finis, crée et lance la génération suivante.
+on:
+  schedule:
+    - cron: "*/20 * * * *"
+  workflow_dispatch:
+    inputs:
+      diff: { description: "niveau visé", default: "Medium" }
+      enfants: { description: "variantes par génération", default: "5" }
+concurrency: { group: apprendre, cancel-in-progress: false }
+permissions:
+  contents: write
+  actions: write
+jobs:
+  generation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Pause ?
+        id: pause
+        run: test -f PAUSE && echo "p=1" >> "$GITHUB_OUTPUT" || echo "p=0" >> "$GITHUB_OUTPUT"
+      - name: Génération suivante
+        if: steps.pause.outputs.p == '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIFF: ${{ inputs.diff || 'Medium' }}
+          ENFANTS: ${{ inputs.enfants || '5' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          git fetch -q origin donnees && git worktree add -f -q donnees origin/donnees
+          python apprendre.py --donnees donnees --diff "$DIFF" --enfants "$ENFANTS"
