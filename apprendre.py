@@ -14,6 +14,7 @@ Rien n'est supprimé ; chaque génération est écrite dans apprentissage.md.
 import argparse
 import datetime
 import glob
+import gzip
 import json
 import os
 import random
@@ -94,6 +95,8 @@ def muter(rng, parent, autre, reg):
     if p.get("samOn", 0) < 0.5: inactifs |= {"samParVille", "samMinVilles", "samSiBombes"}
     if p.get("upgPart", 0) <= 0: inactifs |= {"upgVille", "upgUsine", "upgPort", "upgSilo"}
     if p.get("samOn", 0) < 0.5 and p.get("upgPart", 0) <= 0: inactifs.add("upgSam")
+    if p.get("coeurOn", 0) < 0.5: inactifs |= {"coeurVilles", "coeurSam", "coeurSamNiveaux"}
+    if p.get("guerreOn", 0) < 0.5: inactifs |= {"guerreNavires", "guerreMinCommerce", "guerreEvery"}
     if p.get("modeOn", 0) < 0.5:
         inactifs |= {"coalAtk", "coalPression", "leaderCible", "survPression", "chuteSeuil", "chuteFenetre", "assautPart", "modeMin", "paixAttaquants"}
         if not ((parent.get("memoire") or {}).get("modes")):
@@ -135,6 +138,63 @@ def muter(rng, parent, autre, reg):
             chang[f"modes.{nom_mode}.{k}"] = nv
         memoire["modes"] = modes
     return p, chang, (memoire or None)
+
+
+# ------------------------------------------------------------------ choix du mode appris sur les parties
+# Pour chaque échantillon (situation, mode) noté par le cerveau (suivi_mode / changement_mode) :
+#   valeur = 0,6 × (la part de carte a-t-elle monté 1500 ticks plus tard : 1 / 0,5 / 0) + 0,4 × (partie gagnée)
+# Les statistiques s'accumulent d'un lot à l'autre (modes_stats.json) ; chaque lot n'est lu qu'une fois.
+def stats_modes(c, donnees):
+    f = os.path.join(ICI, "modes_stats.json")
+    st = json.load(open(f, encoding="utf8")) if os.path.exists(f) else {"lots": [], "stats": {}}
+    gagne = {r[0]: r[1] == "victoire_confirmee" for r in c.execute("SELECT id, issue FROM parties WHERE issue IN ('victoire_confirmee','defaite_confirmee')")}
+    for g in sorted(glob.glob(os.path.join(donnees, "decisions", "*.jsonl.gz"))):
+        nom = os.path.basename(g)
+        if nom in st["lots"]:
+            continue
+        parties = {}
+        for l in gzip.open(g, "rt", encoding="utf8"):
+            d = json.loads(l)
+            parties.setdefault(d["partie_id"], []).append(d)
+        for pid, ds in parties.items():
+            if pid not in gagne:
+                continue
+            ds.sort(key=lambda d: d["tick"])
+            serie = []
+            for d in ds:
+                try: serie.append((d["tick"], json.loads(d["etat"])["part"] if isinstance(d["etat"], str) else d["etat"]["part"]))
+                except (TypeError, KeyError, ValueError): pass
+            for d in ds:
+                if d["action"] not in ("suivi_mode", "changement_mode"):
+                    continue
+                o = json.loads(d["options"]) if isinstance(d["options"], str) else (d["options"] or {})
+                if not o.get("sig") or not o.get("mode"):
+                    continue
+                p0 = next((x for t, x in reversed(serie) if t <= d["tick"]), None)
+                p1 = next((x for t, x in serie if t >= d["tick"] + 1500), None)
+                if p0 is None or p1 is None:
+                    continue
+                v = 0.6 * (1 if p1 - p0 > 0.002 else 0 if p1 - p0 < -0.002 else 0.5) + 0.4 * (1 if gagne[pid] else 0)
+                n, s_ = st["stats"].setdefault(o["sig"], {}).get(o["mode"], [0, 0])
+                st["stats"][o["sig"]][o["mode"]] = [n + 1, round(s_ + v, 3)]
+        st["lots"].append(nom)
+    json.dump(st, open(f, "w", encoding="utf8"), ensure_ascii=False, indent=0)
+    return st["stats"]
+
+
+def table_apprise(stats, min_n=30, min_mode=10, marge=0.03):
+    """Pour chaque situation assez vue : le mode qui a le mieux réussi, s'il dépasse nettement les autres."""
+    t = {}
+    for sig, modes in stats.items():
+        if sum(n for n, _ in modes.values()) < min_n:
+            continue
+        moy = {m: s / n for m, (n, s) in modes.items() if n >= min_mode}
+        if len(moy) < 2:
+            continue
+        best = max(moy, key=moy.get)
+        if moy[best] >= max(v for m, v in moy.items() if m != best) + marge:
+            t[sig] = best
+    return t
 
 
 def dispatch(graines, diff, version, role, jeu, essai):
@@ -194,11 +254,33 @@ def main():
     gen = max(gens, default=0) + 1
     rng = random.Random(f"generation-{gen}-{champ}")
     parent, autre = charger(champ), charger(deuxieme) if deuxieme else None
+    # meilleure version qui change de stratégie : on lui apprend quel mode choisir selon la situation
+    stats = stats_modes(c, o.donnees)
+    a_modes = [v for v, s in classement if (charger(v)["params"].get("modeOn", 0) >= 0.5)]
+    table = table_apprise(stats)
+    journal.append(f"Choix du mode : {len(stats)} situations observées, {len(table)} avec un mode nettement meilleur" +
+                   (" (" + ", ".join(f"{k}→{v}" for k, v in list(table.items())[:6]) + ")" if table else ""))
     for i in range(o.enfants):
         nom = f"g{gen:03d}{'abcdefghij'[i]}"
         croise = autre is not None and i % 2 == 1
-        p, chang, mem = muter(rng, parent, autre if croise else None, reg)
-        desc = f"Génération {gen} : {champ}" + (f" × {deuxieme}" if croise else "") + " + mutation de " + ", ".join(sorted(chang))
+        if a_modes and i >= o.enfants - 2:
+            # deux enfants issus de la meilleure version à modes : l'un suit la table apprise, l'autre explore d'autres modes
+            base = charger(a_modes[0])
+            mem = json.loads(json.dumps(base.get("memoire") or {}))
+            choix = dict(mem.get("choixModes") or {})
+            if i == o.enfants - 2:
+                choix.update(table); quoi = f"table apprise ({len(table)} situations)"
+            else:
+                vues = sorted(stats, key=lambda k: -sum(n for n, _ in stats[k].values()))[:12]
+                essais = rng.sample(vues, min(2, len(vues))) if vues else []
+                for sig in essais: choix[sig] = rng.choice(["expansion", "consolidation", "survie", "assaut"])
+                quoi = "exploration : " + ", ".join(f"{k}→{choix[k]}" for k in essais)
+            mem["choixModes"] = choix
+            p, chang = dict(base["params"]), {"choixModes": quoi}
+            desc = f"Génération {gen} : {a_modes[0]} + choix du mode, {quoi}"
+        else:
+            p, chang, mem = muter(rng, parent, autre if croise else None, reg)
+            desc = f"Génération {gen} : {champ}" + (f" × {deuxieme}" if croise else "") + " + mutation de " + ", ".join(sorted(chang))
         if not o.essai:
             json.dump({"nom": nom, "figee": True, "parent": champ, "croise_avec": deuxieme if croise else None,
                        "cree": datetime.datetime.now(datetime.timezone.utc).isoformat(), "description": desc,
@@ -226,7 +308,7 @@ def main():
         return
     with open(os.path.join(ICI, "apprentissage.md"), "a", encoding="utf8") as f:
         f.write(texte + "\n")
-    sh("git", "add", "versions", "apprentissage.md", "champion.json")
+    sh("git", "add", "versions", "apprentissage.md", "champion.json", "modes_stats.json")
     sh("git", "commit", "-q", "-m", f"Apprentissage : génération {gen} (champion {champ} {sc['v']}/{sc['n']})")
     sh("git", "push", "-q", "origin", "HEAD:main")
     for x in lancer:
