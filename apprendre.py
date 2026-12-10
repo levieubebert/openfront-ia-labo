@@ -322,7 +322,7 @@ def main():
         return
     reg = registre()["r"]
     # interrupteurs (0/1) : basculés, jamais mis à une valeur intermédiaire
-    BASCULES.update(k for k, r in reg.items() if r["min"] == 0 and r["max"] == 1 and (k.endswith("On") or k.endswith("Off") or str(r.get("desc", "")).startswith("1 =")))
+    BASCULES.update(k for k, r in reg.items() if r["min"] == 0 and r["max"] == 1 and (k.endswith("On") or k.endswith("Off") or str(r.get("aide", "")).startswith("1 =")))
     b = bilan(c, o.diff, "regression")
     complets = {v: s for v, s in b.items() if s["n"] >= 45 and charger(v)}
     if not complets:
