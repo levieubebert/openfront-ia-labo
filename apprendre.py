@@ -186,6 +186,20 @@ def stats_modes(c, donnees):
     return st["stats"]
 
 
+def zones_depart(c, diff, min_n=8):
+    """Taux de victoire par zone de départ (cases de 400×400), toutes versions confondues, lissé ; écart à la moyenne."""
+    rows = c.execute("""SELECT spawn_x, spawn_y, issue FROM parties WHERE env='simulateur' AND difficulte=? AND spawn_x IS NOT NULL
+                        AND issue IN ('victoire_confirmee','defaite_confirmee','interrompue')""", (diff,)).fetchall()
+    if not rows:
+        return {}
+    moy = sum(1 for r in rows if r[2] == "victoire_confirmee") / len(rows)
+    z = {}
+    for x, y, i in rows:
+        k = f"{int(x) // 400}:{int(y) // 400}"
+        n, v = z.get(k, (0, 0)); z[k] = (n + 1, v + (i == "victoire_confirmee"))
+    return {k: round((v + 2 * moy) / (n + 2) - moy, 3) for k, (n, v) in z.items() if n >= min_n}
+
+
 def table_apprise(stats, min_n=30, min_mode=10, marge=0.03):
     """Pour chaque situation assez vue : le mode qui a le mieux réussi, s'il dépasse nettement les autres."""
     t = {}
@@ -277,6 +291,11 @@ def main():
     table = table_apprise(stats)
     journal.append(f"Choix du mode : {len(stats)} situations observées, {len(table)} avec un mode nettement meilleur" +
                    (" (" + ", ".join(f"{k}→{v}" for k, v in list(table.items())[:6]) + ")" if table else ""))
+    zones = zones_depart(c, o.diff)
+    if zones:
+        pires = sorted(zones.items(), key=lambda kv: kv[1])[:3]; meilleures = sorted(zones.items(), key=lambda kv: -kv[1])[:3]
+        journal.append(f"Zones de départ : {len(zones)} zones mesurées ; meilleures " + ", ".join(f"{k} {v:+.0%}" for k, v in meilleures) +
+                       " ; pires " + ", ".join(f"{k} {v:+.0%}" for k, v in pires))
     for i in range(o.enfants):
         nom = f"g{gen:03d}{'abcdefghij'[i]}"
         croise = autre is not None and i % 2 == 1
@@ -298,6 +317,11 @@ def main():
         else:
             p, chang, mem = muter(rng, parent, autre if croise else None, reg)
             desc = f"Génération {gen} : {champ}" + (f" × {deuxieme}" if croise else "") + " + mutation de " + ", ".join(sorted(chang))
+        # toutes les variantes reçoivent la carte des zones de départ ; la première essaie de l'utiliser si le parent ne le fait pas
+        if zones:
+            mem = dict(mem or {}); mem["zonesDepart"] = zones
+            if i == 0 and p.get("spawnZone", 0) < 0.5:
+                p["spawnZone"] = 1; chang = dict(chang); chang["spawnZone"] = 1; desc += " + zones de départ apprises"
         if not o.essai:
             json.dump({"nom": nom, "figee": True, "parent": champ, "croise_avec": deuxieme if croise else None,
                        "cree": datetime.datetime.now(datetime.timezone.utc).isoformat(), "description": desc,
