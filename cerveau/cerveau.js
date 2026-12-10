@@ -94,6 +94,17 @@
     upgPort: P(0.3, 0, 1, "economie", "poids : superposer les ports"),
     upgSam: P(1, 0, 1, "defense", "poids : superposer les SAM (portée 70 → 90 → ~102 aux niveaux 1/3/5)"),
     upgSilo: P(0, 0, 1, "armes", "poids : superposer les silos"),
+    // changement de stratégie en cours de partie (désactivé en v0/v1 : modeOn = 0)
+    modeOn: P(0, 0, 1, "changement", "1 = changer de stratégie selon la situation (modes définis dans la mémoire de la version)"),
+    coalAtk: P(2, 1, 6, "changement", "coalition : au moins ce nombre de nations nous attaquent en même temps"),
+    coalPression: P(0.3, 0, 2, "changement", "… ou troupes ennemies en route ≥ cette part des nôtres alors que nous sommes leader"),
+    leaderCible: P(0.3, 0.05, 0.79, "changement", "part de la carte à partir de laquelle, leader, on se sait ciblé"),
+    survPression: P(1, 0.1, 3, "changement", "survie : troupes ennemies en route ≥ cette part des nôtres"),
+    chuteSeuil: P(0.08, 0.01, 0.4, "changement", "survie : perte de cette part de la carte sur la fenêtre"),
+    chuteFenetre: P(1500, 200, 6000, "changement", "fenêtre (ticks) pour mesurer une chute"),
+    assautPart: P(0.6, 0.3, 0.79, "changement", "assaut final : à partir de cette part de la carte, sans coalition"),
+    modeMin: P(300, 0, 3000, "changement", "durée minimum (ticks) d'un mode avant d'en changer (sauf survie)"),
+    paixAttaquants: P(1, 0, 1, "alliances", "consolidation / survie : proposer la paix aux nations qui nous attaquent"),
   };
   const PARAMS_DEFAUT = Object.fromEntries(Object.entries(REGISTRE).map(([k, v]) => [k, v.def]));
 
@@ -159,19 +170,53 @@
   // etat : état interne du cerveau (sérialisable), à repasser à chaque appel
   function etatInitial() {
     return { lastAtk: -1e9, lastBuild: -1e9, lastBoat: -1e9, noWildUntil: -1, lastAsk: -1e9, lastLeader: -1e9,
-      lastExtend: -1e9, lastNuke: -1e9, lastBoxBreak: -1e9, lastDefPost: -1e9, lastSam: -1e9, envoisLibres: 0 };
+      lastExtend: -1e9, lastNuke: -1e9, lastBoxBreak: -1e9, lastDefPost: -1e9, lastSam: -1e9, envoisLibres: 0,
+      mode: "expansion", modeDepuis: 0, histPart: [], lastPaix: -1e9 };
   }
 
   // memoire (facultative, figée pendant la partie pour la reproductibilité) :
   //   { surcharges: { "<contexte_cle>" : { param: valeur } } }  → réglages appris pour une situation donnée
+  // ------------------------------------------------------------------ lecture de la situation → mode de stratégie
+  // expansion (normal) · consolidation (coalition / leader ciblé) · survie (grosse pression ou chute) · assaut (proche de la victoire)
+  function situation(obs, etat, p) {
+    const m = obs.moi, tk = obs.tick, part = m.tuiles / Math.max(1, obs.terres);
+    const attaquants = new Set(m.attaquesRecues.filter((a) => a.de && obs.joueurs.some((q) => q.id === a.de && q.type !== "Bot")).map((a) => a.de));
+    const pression = m.attaquesRecues.reduce((s, a) => s + a.troupes, 0) / Math.max(1, m.troupes);
+    const nations = obs.joueurs.filter((q) => q.vivant && q.type !== "Bot");
+    const leader = !nations.some((q) => q.tuiles > m.tuiles);
+    const hist = etat.histPart.filter(([t]) => t >= tk - p.chuteFenetre);
+    if (!hist.length || tk - hist[hist.length - 1][0] >= 100) hist.push([tk, part]);
+    etat.histPart = hist.slice(-80);
+    const chute = Math.max(part, ...hist.map(([, x]) => x)) - part;
+    let voulu = "expansion";
+    if (pression >= p.survPression || chute >= p.chuteSeuil) voulu = "survie";
+    else if (attaquants.size >= p.coalAtk || (leader && part >= p.leaderCible && pression >= p.coalPression)) voulu = "consolidation";
+    else if (part >= p.assautPart && attaquants.size === 0) voulu = "assaut";
+    const libre = voulu === "survie" || tk - etat.modeDepuis >= p.modeMin;
+    return { voulu: libre ? voulu : etat.mode, attaquants: [...attaquants], pression, chute, part, leader };
+  }
+
   function decider(obs, etat0, params, memoire) {
     const tk = obs.tick, m = obs.moi;
-    const ctx = contexteCle(obs);
+    let ctx = contexteCle(obs);
     const sur = memoire && memoire.surcharges && memoire.surcharges[ctx];
-    const p = bornerParams(sur ? { ...params, ...sur } : params);
+    let p = bornerParams(sur ? { ...params, ...sur } : params);
     const etat = { ...etatInitial(), ...(etat0 || {}) };
+    const changements = [];
+    let sit = null;
+    if (p.modeOn >= 0.5 && m.vivant) {
+      sit = situation(obs, etat, p);
+      if (sit.voulu !== etat.mode) {
+        changements.push({ tick: tk, action: "changement_mode", raison: etat.mode + " → " + sit.voulu, contexte_cle: ctx,
+          options: { attaquants: sit.attaquants.length, pression: +sit.pression.toFixed(2), chute: +sit.chute.toFixed(3), part: +sit.part.toFixed(3), leader: sit.leader } });
+        etat.mode = sit.voulu; etat.modeDepuis = tk;
+      }
+      ctx += "|" + etat.mode;
+      const modes = (memoire && memoire.modes) || {};
+      if (modes[etat.mode]) p = bornerParams({ ...p, ...modes[etat.mode] });
+    }
     const R = rng((obs.graine || "") + ":" + tk);
-    const actions = [], decisions = [];
+    const actions = [], decisions = changements;
     const note = (action, raison, extra) => decisions.push({ tick: tk, action, raison, contexte_cle: ctx, ...(extra || {}) });
     if (!m.vivant) return { actions, decisions, etat };
 
@@ -190,6 +235,13 @@
       if (!q) continue;
       if (p.acceptAllies && q.troupes >= m.troupes * p.acceptAbove) { actions.push({ type: "allianceAccepter", joueur: id }); note("alliance_accepter", "plus fort que nous × " + p.acceptAbove, { cible: id }); }
       else actions.push({ type: "allianceRefuser", joueur: id });
+    }
+    if (sit && (etat.mode === "consolidation" || etat.mode === "survie") && p.paixAttaquants >= 0.5 && tk - etat.lastPaix >= 100) {
+      etat.lastPaix = tk;
+      for (const id of sit.attaquants) {
+        const q = joueurs.get(id);
+        if (q && !q.allie && q.peutDemanderAlliance) { actions.push({ type: "allianceDemander", joueur: id }); note("paix_attaquant", "mode " + etat.mode + " : paix proposée à un attaquant", { cible: id }); }
+      }
     }
     if (p.askAllies && tk - etat.lastAsk >= p.askEvery) {
       etat.lastAsk = tk;
@@ -363,9 +415,9 @@
     return "en_cours";
   }
 
-  const VERSION_CODE = "cerveau-2.1";
+  const VERSION_CODE = "cerveau-2.2";
   const api = { VERSION_CODE, REGISTRE, PARAMS_DEFAUT, bornerParams, rng, hash32, contexteCle, choisirDepart,
-    etatInitial, decider, issueOfficielle };
+    etatInitial, decider, issueOfficielle, situation };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else racine.OFIA_CERVEAU = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

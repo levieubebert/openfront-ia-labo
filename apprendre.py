@@ -94,6 +94,10 @@ def muter(rng, parent, autre, reg):
     if p.get("samOn", 0) < 0.5: inactifs |= {"samParVille", "samMinVilles", "samSiBombes"}
     if p.get("upgPart", 0) <= 0: inactifs |= {"upgVille", "upgUsine", "upgPort", "upgSilo"}
     if p.get("samOn", 0) < 0.5 and p.get("upgPart", 0) <= 0: inactifs.add("upgSam")
+    if p.get("modeOn", 0) < 0.5:
+        inactifs |= {"coalAtk", "coalPression", "leaderCible", "survPression", "chuteSeuil", "chuteFenetre", "assautPart", "modeMin", "paixAttaquants"}
+        if not ((parent.get("memoire") or {}).get("modes")):
+            inactifs.add("modeOn")
     cles = [k for k in reg if k not in FIXES and k not in inactifs]
     chang = {}
     for k in rng.sample(cles, rng.randint(2, 4)):
@@ -109,7 +113,28 @@ def muter(rng, parent, autre, reg):
     for k, v in p.items():
         if autre and v != parent["params"].get(k) and k not in chang:
             chang[k] = v
-    return p, chang
+    # modes de stratégie (mémoire de la version) : croisement + mutation d'un réglage dans un mode
+    memoire = json.loads(json.dumps(parent.get("memoire") or {}))
+    modes = memoire.get("modes") or {}
+    if autre and (autre.get("memoire") or {}).get("modes"):
+        for nom_mode, d in autre["memoire"]["modes"].items():
+            if rng.random() < 0.5:
+                modes[nom_mode] = dict(d); chang["modes." + nom_mode] = "croisé"
+    if p.get("modeOn", 0) >= 0.5 and modes:
+        for _ in range(rng.randint(1, 2)):
+            nom_mode = rng.choice(sorted(modes))
+            k = rng.choice([x for x in reg if x not in FIXES and x != "modeOn"])
+            r = reg[k]
+            base = modes[nom_mode].get(k, p.get(k, r["def"]))
+            if k in BASCULES:
+                nv = 1 - round(base)
+            else:
+                nv = max(r["min"], min(r["max"], base + rng.gauss(0, 0.2 * (r["max"] - r["min"]))))
+                nv = round(nv) if r["max"] - r["min"] > 20 else round(nv, 3)
+            modes[nom_mode][k] = nv
+            chang[f"modes.{nom_mode}.{k}"] = nv
+        memoire["modes"] = modes
+    return p, chang, (memoire or None)
 
 
 def dispatch(graines, diff, version, role, jeu, essai):
@@ -172,12 +197,12 @@ def main():
     for i in range(o.enfants):
         nom = f"g{gen:03d}{'abcdefghij'[i]}"
         croise = autre is not None and i % 2 == 1
-        p, chang = muter(rng, parent, autre if croise else None, reg)
+        p, chang, mem = muter(rng, parent, autre if croise else None, reg)
         desc = f"Génération {gen} : {champ}" + (f" × {deuxieme}" if croise else "") + " + mutation de " + ", ".join(sorted(chang))
         if not o.essai:
             json.dump({"nom": nom, "figee": True, "parent": champ, "croise_avec": deuxieme if croise else None,
                        "cree": datetime.datetime.now(datetime.timezone.utc).isoformat(), "description": desc,
-                       "changements": chang, "params": p, "memoire": None},
+                       "changements": chang, "params": p, "memoire": mem},
                       open(os.path.join(ICI, "versions", nom + ".json"), "w", encoding="utf8"), ensure_ascii=False, indent=1)
         lancer.append((reg_graines, o.diff, nom, "apprentissage", "regression"))
         journal.append(f"- {nom} : {desc}")
