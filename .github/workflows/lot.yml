@@ -1,6 +1,6 @@
 name: lot
 # Joue des parties COMPLÈTES du simulateur OpenFront (solo, World 4000) avec le cerveau de ce dépôt.
-# Une partie par machine ; le PC récupère les résultats (artefacts) et les importe dans sa mémoire locale.
+# Plusieurs parties en parallèle par machine (4 cœurs, 16 Go) ; les résultats sont importés dans la mémoire (branche donnees).
 on:
   workflow_dispatch:
     inputs:
@@ -11,6 +11,7 @@ on:
       jeu: { description: "regression / inedit / (vide)", default: "" }
       limite_ticks: { default: "72000" }
       stagnation: { default: "0" }
+      par_machine: { description: "parties simultanées par machine", default: "4" }
 env:
   MOTEUR_COMMIT: 3f8378b25f8e7960e731496b0f7efeb4b2b14ef6   # même build que le simulateur local (reproductibilité)
 jobs:
@@ -20,8 +21,8 @@ jobs:
       matrice: ${{ steps.m.outputs.m }}
     steps:
       - id: m
-        env: { G: "${{ inputs.graines }}" }
-        run: echo "m=$(printf '%s' "$G" | jq -R -c 'split(",") | map(select(length > 0))')" >> "$GITHUB_OUTPUT"
+        env: { G: "${{ inputs.graines }}", N: "${{ inputs.par_machine }}" }
+        run: echo "m=$(printf '%s' "$G" | jq -R -c --argjson n "$N" 'split(",") | map(select(length > 0)) | [range(0; length; $n) as $i | .[$i:$i+$n] | join(",")]')" >> "$GITHUB_OUTPUT"
   partie:
     needs: prep
     runs-on: ubuntu-latest
@@ -30,7 +31,7 @@ jobs:
       fail-fast: false
       max-parallel: 20
       matrix:
-        graine: ${{ fromJson(needs.prep.outputs.matrice) }}
+        paquet: ${{ fromJson(needs.prep.outputs.matrice) }}
     steps:
       - uses: actions/checkout@v4
       - name: Moteur OpenFront (commit figé)
@@ -42,9 +43,9 @@ jobs:
         with: { node-version: "24", cache: "npm", cache-dependency-path: moteur/package-lock.json }
       - run: npm install -g npm@12 --no-audit --no-fund
       - run: cd moteur && npm ci --ignore-scripts --no-audit --no-fund
-      - name: Partie
+      - name: Parties
         env:
-          GRAINE: ${{ matrix.graine }}
+          PAQUET: ${{ matrix.paquet }}
           DIFF: ${{ inputs.diff }}
           VERSION: ${{ inputs.version }}
           ROLE: ${{ inputs.role }}
@@ -52,20 +53,24 @@ jobs:
           LIMITE: ${{ inputs.limite_ticks }}
           STAG: ${{ inputs.stagnation }}
         run: |
-          mkdir -p moteur/tests/sim/ofia moteur/ofia
+          mkdir -p moteur/tests/sim/ofia moteur/ofia "$GITHUB_WORKSPACE/res"
           cp sim/Partie.ts moteur/tests/sim/ofia/ && cp -r cerveau versions moteur/ofia/
           cd moteur
-          node --import tsx tests/sim/ofia/Partie.ts --graine "$GRAINE" --diff "$DIFF" --version "$VERSION" --role "$ROLE" \
-            ${JEU:+--jeu "$JEU"} --limite-ticks "$LIMITE" --stagnation "$STAG" --limite-min 330 --sortie "$GITHUB_WORKSPACE/resultat.json"
+          jouer() {
+            node --max-old-space-size=3500 --import tsx tests/sim/ofia/Partie.ts --graine "$1" --diff "$DIFF" --version "$VERSION" --role "$ROLE" \
+              ${JEU:+--jeu "$JEU"} --limite-ticks "$LIMITE" --stagnation "$STAG" --limite-min 330 --sortie "$GITHUB_WORKSPACE/res/resultat-$1.json" \
+              || echo "échec technique : $1"
+          }
+          for g in ${PAQUET//,/ }; do jouer "$g" & done
+          wait
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "partie-${{ matrix.graine }}", path: resultat.json, if-no-files-found: warn, retention-days: 14 }
+        with: { name: "partie-${{ strategy.job-index }}", path: res/, if-no-files-found: warn, retention-days: 14 }
   importer:
-    # Ajoute les résultats du lot à la mémoire collective (branche « donnees »), un import à la fois.
+    # Ajoute les résultats du lot à la mémoire collective (branche « donnees ») ; si un autre import passe en même temps, on recommence sur la version à jour.
     needs: partie
     if: always()
     runs-on: ubuntu-latest
-    concurrency: { group: memoire, cancel-in-progress: false }
     permissions: { contents: write }
     steps:
       - uses: actions/checkout@v4
@@ -77,11 +82,11 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
-          for essai in 1 2 3 4 5; do
+          for essai in 1 2 3 4 5 6 7 8; do
             rm -rf donnees && git worktree prune && git fetch -q origin donnees && git worktree add -f -q donnees origin/donnees
             python importer.py resultats --donnees donnees --source "github:${{ github.run_id }}"
             cd donnees && git add memoire.db && git commit -q -m "Import du lot ${{ github.run_id }} (${{ inputs.diff }}, ${{ inputs.version }})" || true
             if git push -q origin HEAD:donnees; then exit 0; fi
-            cd .. && git worktree remove -f donnees; sleep $((essai * 10))
+            cd .. && git worktree remove -f donnees; sleep $((essai * 15))
           done
           exit 1

@@ -30,7 +30,7 @@ def main():
             req = urllib.request.Request(url + route, data=json.dumps(d).encode(), method="POST")
             return json.loads(urllib.request.urlopen(req, timeout=60).read())
         n = 0
-        for f in sorted(glob.glob(os.path.join(dossier, "**", "resultat.json"), recursive=True)):
+        for f in sorted(glob.glob(os.path.join(dossier, "**", "resultat*.json"), recursive=True)):
             r = json.load(open(f, encoding="utf8"))
             p = r["partie"]
             if source: p["source"] = source
