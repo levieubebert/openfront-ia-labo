@@ -97,7 +97,8 @@ def muter(rng, parent, autre, reg):
     if p.get("samOn", 0) < 0.5 and p.get("upgPart", 0) <= 0: inactifs.add("upgSam")
     if p.get("coeurOn", 0) < 0.5: inactifs |= {"coeurVilles", "coeurSam", "coeurSamNiveaux", "coeurSamNivMin"}
     if p.get("guerreOn", 0) < 0.5: inactifs |= {"guerreNavires", "guerreMinCommerce", "guerreEvery"}
-    if p.get("riposteOn", 0) < 0.5: inactifs |= {"riposteGarde", "riposteDelai", "riposteDuree"}
+    if p.get("riposteOn", 0) < 0.5 and p.get("frappeOn", 0) < 0.5: inactifs |= {"riposteGarde"}
+    if p.get("riposteOn", 0) < 0.5: inactifs |= {"riposteDelai", "riposteDuree"}
     if p.get("epargneOn", 0) < 0.5: inactifs |= {"siloVilles"}
     if p.get("menaceOn", 0) < 0.5: inactifs |= {"menacePoids"}
     if p.get("modeOn", 0) < 0.5:
