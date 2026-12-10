@@ -52,7 +52,7 @@
   // ------------------------------------------------------------------ état
   let ctx = null, EV = {}, P = null; // P : partie en cours
   let config = { version: "v0", params: C.PARAMS_DEFAUT, memoire: null, limite_minutes: 30, pause: false, enchainer: false, difficulte: "Easy" };
-  let minuterie = null, occupe = false;
+  let minuterie = null, occupe = false, horlogeFond = null;
   const journal = [];
   const log = (m) => { journal.push(new Date().toLocaleTimeString() + " " + m); if (journal.length > 60) journal.shift(); afficher(); console.log("[OFIA]", m); };
 
@@ -673,6 +673,16 @@
     if (r.ok) { serveurOk = true; config = { ...config, ...r.donnees }; log("Serveur local joint · version " + config.version); }
     else log("⚠ serveur local injoignable : " + (r.erreur || r.statut));
     minuterie = setInterval(tour, 200);
+    // onglet en arrière-plan : Chrome ralentit les minuteries de la page (jusqu'à 1 fois par minute).
+    // Une horloge dans un Worker n'est pas bridée : elle réveille le bot 5 fois par seconde même onglet caché.
+    try {
+      const w = new Worker(URL.createObjectURL(new Blob(["setInterval(() => postMessage(0), 200);"], { type: "text/javascript" })));
+      w.onmessage = () => { if (document.hidden) tour(); };
+      w.onerror = (e) => { e.preventDefault && e.preventDefault(); log("⚠ horloge d'arrière-plan refusée par la page : le bot ralentira onglet caché"); };
+      horlogeFond = w;
+    } catch (e) { log("⚠ horloge d'arrière-plan indisponible : " + e.message); }
+    // empêche Chrome de « geler » l'onglet : verrou Web Lock tenu tant que la page vit
+    try { navigator.locks && navigator.locks.request("ofia-actif", () => new Promise(() => {})); } catch (e) {}
     // demande explicite du serveur (tableau de bord) : lancer une partie / tester la liaison
     setInterval(async () => {
       const c = await srv("GET", "/api/commande-navigateur");
@@ -682,6 +692,6 @@
     }, 3000);
     if (config.enchainer && !config.pause && location.pathname === "/" && !trouverCtx()) setTimeout(lancerSolo, 3000);
   }
-  window.__ofia = { arreter: () => { clearInterval(minuterie); panneau && panneau.remove(); }, testerLiaison, lancerSolo, etat: () => ({ P, config }) };
+  window.__ofia = { arreter: () => { clearInterval(minuterie); horlogeFond && horlogeFond.terminate(); panneau && panneau.remove(); }, testerLiaison, lancerSolo, etat: () => ({ P, config }) };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", demarrer); else demarrer();
 })();
