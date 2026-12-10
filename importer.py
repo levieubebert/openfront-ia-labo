@@ -4,7 +4,7 @@ que le simulateur local : les règles de validation (pas de fausse victoire, etc
 
     python importer.py <dossier_des_resultats> [--donnees <dossier de memoire.db>] [--source github:<run>]
 """
-import glob, json, os, socket, sqlite3, subprocess, sys, time, urllib.request
+import glob, gzip, json, os, socket, sqlite3, subprocess, sys, time, urllib.request
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 
@@ -41,8 +41,25 @@ def main():
         print(f"{n} parties importées", flush=True)
     finally:
         srv.terminate(); srv.wait(10)
+    externaliser(donnees, (source or "local").replace(":", "-"))
+
+
+def externaliser(donnees, nom):
+    """Le détail des décisions part dans decisions/<lot>.jsonl.gz (fichiers compressés, un par lot) :
+    memoire.db reste petite (GitHub refuse les fichiers de plus de 100 Mo). Rien n'est supprimé."""
     c = sqlite3.connect(os.path.join(donnees, "memoire.db"))
-    c.execute("PRAGMA wal_checkpoint(TRUNCATE)"); c.execute("PRAGMA journal_mode=DELETE"); c.close()   # un seul fichier à publier
+    c.row_factory = sqlite3.Row
+    n = c.execute("SELECT COUNT(*) FROM decisions").fetchone()[0]
+    if n:
+        os.makedirs(os.path.join(donnees, "decisions"), exist_ok=True)
+        f = os.path.join(donnees, "decisions", nom + ".jsonl.gz")
+        with gzip.open(f, "at", encoding="utf8") as z:
+            for r in c.execute("SELECT * FROM decisions ORDER BY id"):
+                z.write(json.dumps(dict(r), ensure_ascii=False) + "\n")
+        c.execute("DELETE FROM decisions"); c.commit()
+        print(f"{n} décisions rangées dans decisions/{nom}.jsonl.gz ({os.path.getsize(f) / 1e6:.1f} Mo)", flush=True)
+    c.execute("PRAGMA journal_mode=DELETE"); c.execute("VACUUM"); c.close()   # un seul fichier, compact
+    print(f"memoire.db : {os.path.getsize(os.path.join(donnees, 'memoire.db')) / 1e6:.1f} Mo", flush=True)
 
 
 if __name__ == "__main__":
