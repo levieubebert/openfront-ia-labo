@@ -34,7 +34,7 @@
   const GESTIONNAIRES = {
     attack: "onSendAttackIntent", boat: "onSendBoatAttackIntent", build: "onBuildUnitIntent", spawn: "onSendSpawnIntentEvent",
     allyReq: "onSendAllianceRequest", allyReject: "onAllianceRejectUIEvent", allyBreak: "onBreakAllianceRequestUIEvent",
-    allyExtend: "onSendAllianceExtensionIntent", upgrade: "onSendUpgradeStructureIntent",
+    allyExtend: "onSendAllianceExtensionIntent", upgrade: "onSendUpgradeStructureIntent", warship: "onMoveWarshipEvent",
   };
   function classesEvenements(bus) {
     let map = bus.listeners;
@@ -91,7 +91,18 @@
         peutDemanderAlliance: type !== "Bot" && !me.isAlliedWith(q) && !me.isRequestingAllianceWith(q),
         villes: type !== "Bot" ? q.units("City").length : 0 });
     }
-    const types = ["City", "Port", "Factory", "Defense Post", "Missile Silo", "SAM Launcher", "Atom Bomb", "Hydrogen Bomb"];
+    const types = ["City", "Port", "Factory", "Defense Post", "Missile Silo", "SAM Launcher", "Warship", "Atom Bomb", "Hydrogen Bomb"];
+    // zone de mer (cases de 60×60) où passent le plus de bateaux de commerce ennemis (même règle que le simulateur)
+    let commerce = null;
+    try {
+      const cases = new Map();
+      for (const u of g.units("Trade Ship")) {
+        const ow = u.owner(); if (ow === me || me.isFriendly(ow)) continue;
+        const t = u.tile(), k = Math.floor(g.x(t) / 60) + ":" + Math.floor(g.y(t) / 60);
+        const c = cases.get(k) || { n: 0, tile: t }; c.n++; cases.set(k, c);
+      }
+      for (const c of cases.values()) if (!commerce || c.n > commerce.n) commerce = c;
+    } catch (e) { commerce = null; }
     let bombesRecues = 0;
     try {
       for (const u of g.units("Atom Bomb", "Hydrogen Bomb", "MIRV Warhead")) {
@@ -107,22 +118,58 @@
         id: me.id(), vivant: me.isAlive(), troupes: me.troops(), maxTroupes: cfg.maxTroops(me), tuiles: me.numTilesOwned(),
         or: Number(me.gold()), villes: me.units("City").length, ports: me.units("Port").length, usines: me.units("Factory").length,
         silos: me.units("Missile Silo").length, postes: me.units("Defense Post").length, cotier,
-        sams: me.units("SAM Launcher").length, bombesRecues,
+        sams: me.units("SAM Launcher").length, bombesRecues, navires: me.units("Warship").length,
+        niveauxVilles: me.units("City").reduce((s, u) => s + u.level(), 0), niveauxSam: me.units("SAM Launcher").reduce((s, u) => s + u.level(), 0),
         attaquesRecues: me.incomingAttacks().map((a) => ({ de: sidVersId(a.attackerID), troupes: a.troops })),
         attaquesEnvoyees: me.outgoingAttacks().map((a) => ({ cible: a.targetID ? sidVersId(a.targetID) : null, troupes: a.troops })),
         allies: me.alliances().map((a) => ({ id: a.other, expire: a.expiresAt })),
         demandesRecues: g.players().filter((q) => q !== me && q.isRequestingAllianceWith(me) && !me.isAlliedWith(q)).map((q) => q.id()),
       },
       joueurs,
+      commerce,
       couts: { City: couts.City, Port: couts.Port, Factory: couts.Factory, DefensePost: couts["Defense Post"], MissileSilo: couts["Missile Silo"],
-        SAMLauncher: couts["SAM Launcher"], AtomBomb: couts["Atom Bomb"], HydrogenBomb: couts["Hydrogen Bomb"] },
+        SAMLauncher: couts["SAM Launcher"], Warship: couts["Warship"], AtomBomb: couts["Atom Bomb"], HydrogenBomb: couts["Hydrogen Bomb"] },
     };
   }
 
   // ------------------------------------------------------------------ exécution technique
-  async function construire(g, me, unite, face) {
+  async function construire(g, me, unite, face, place, cible) {
     const R = P.rnd;
     let cands = [];
+    if (unite === "Warship") {   // construit au port le plus proche, puis patrouille sur la zone visée
+      if (cible == null) return false;
+      const b = (await me.buildables(cible, ["Warship"]))[0];
+      if (!b || b.canBuild === false) return false;
+      return emettre("build", "Warship", cible);
+    }
+    if (place === "coeur" && unite !== "Port" && unite !== "Defense Post") {
+      // « cœur » : cases de notre territoire les plus loin des frontières (même règle que le simulateur)
+      const sid = me.smallID();
+      const { borderTiles } = await me.borderTiles(); const bt = [...borderTiles];
+      if (bt.length) {
+        const pas = Math.max(1, Math.floor(bt.length / 300)), ech = bt.filter((_, i) => i % pas === 0);
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (const b of ech) { const x = g.x(b), y = g.y(b); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+        const villes = me.units("City").map((u) => u.tile());
+        const cx = villes.length ? villes.reduce((s, t) => s + g.x(t), 0) / villes.length : 0, cy = villes.length ? villes.reduce((s, t) => s + g.y(t), 0) / villes.length : 0;
+        const sc = [];
+        for (let k = 0; k < 400 && sc.length < 120; k++) {
+          const x = x0 + R.entier(Math.max(1, x1 - x0 + 1)), y = y0 + R.entier(Math.max(1, y1 - y0 + 1));
+          const t = g.ref(x, y);
+          if (g.ownerID(t) !== sid || g.isBorder(t)) continue;
+          let dmin = Infinity; for (const b of ech) { const d = Math.abs(g.x(b) - x) + Math.abs(g.y(b) - y); if (d < dmin) dmin = d; }
+          const dv = villes.length ? Math.abs(x - cx) + Math.abs(y - cy) : 0;
+          sc.push([unite === "SAM Launcher" ? dmin - 2 * Math.max(0, dv - 40) : dmin - 0.3 * dv, t]);
+        }
+        sc.sort((a, b) => b[0] - a[0]);
+        cands = sc.slice(0, 20).map((x) => x[1]);
+      }
+      if (cands.length) for (const t of cands) {
+        const b = (await me.buildables(t, [unite]))[0];
+        if (b && b.canBuild !== false) { emettre("build", unite, b.canBuild === true ? t : b.canBuild); return true; }
+      }
+      cands = [];
+    }
     if (unite === "Defense Post" && face) {
       const foe = g.player(face); const fsid = foe.smallID();
       const { borderTiles } = await me.borderTiles(); const bt = [...borderTiles];
@@ -194,7 +241,8 @@
       case "allianceRompre": emettre("allyBreak", me, g.player(a.joueur)); break;
       case "allianceProlonger": emettre("allyExtend", g.player(a.joueur)); break;
       case "debarquement": await debarquer(g, me, a); break;
-      case "construire": for (const u of [a.unite, ...(a.sinon || [])]) if (await construire(g, me, u, a.face)) break; break;
+      case "construire": for (const u of [a.unite, ...(a.sinon || [])]) if (await construire(g, me, u, a.face, a.place, a.cible)) break; break;
+      case "patrouille": { const ids = me.units("Warship").map((u) => u.id()); if (ids.length) emettre("warship", ids, a.cible); break; }
       case "ameliorer": for (const u of [a.unite, ...(a.sinon || [])]) if (await ameliorer(g, me, u)) break; break;
       case "bombe": {
         const villes = g.player(a.cible).units("City");

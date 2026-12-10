@@ -94,6 +94,16 @@
     upgPort: P(0.3, 0, 1, "economie", "poids : superposer les ports"),
     upgSam: P(1, 0, 1, "defense", "poids : superposer les SAM (portée 70 → 90 → ~102 aux niveaux 1/3/5)"),
     upgSilo: P(0, 0, 1, "armes", "poids : superposer les silos"),
+    // « cœur fortifié » — idée de l'utilisateur : villes regroupées au point le plus sûr (loin des frontières), empilées, SAM empilés à côté
+    coeurOn: P(0, 0, 1, "economie", "1 = villes et SAM au cœur du territoire, puis empilés au lieu d'en construire de nouveaux"),
+    coeurVilles: P(3, 1, 20, "economie", "nombre de villes au cœur avant de seulement les empiler"),
+    coeurSam: P(2, 0, 10, "defense", "nombre de SAM au cœur avant de seulement les empiler"),
+    coeurSamNiveaux: P(1, 0, 4, "defense", "niveaux de SAM voulus par niveau de ville (protection du cœur)"),
+    // « course » — idée de l'utilisateur : navires de guerre là où passent le plus de bateaux de commerce ennemis (capture = or)
+    guerreOn: P(0, 0, 1, "naval", "1 = navires de guerre en patrouille sur les routes commerciales les plus fréquentées"),
+    guerreNavires: P(2, 0, 10, "naval", "nombre de navires de guerre voulus"),
+    guerreMinCommerce: P(2, 1, 20, "naval", "bateaux de commerce ennemis minimum dans la zone pour y aller"),
+    guerreEvery: P(200, 50, 2000, "naval", "ticks entre deux déplacements de la patrouille vers la zone la plus fréquentée"),
     // changement de stratégie en cours de partie (désactivé en v0/v1 : modeOn = 0)
     modeOn: P(0, 0, 1, "changement", "1 = changer de stratégie selon la situation (modes définis dans la mémoire de la version)"),
     coalAtk: P(2, 1, 6, "changement", "coalition : au moins ce nombre de nations nous attaquent en même temps"),
@@ -171,14 +181,24 @@
   function etatInitial() {
     return { lastAtk: -1e9, lastBuild: -1e9, lastBoat: -1e9, noWildUntil: -1, lastAsk: -1e9, lastLeader: -1e9,
       lastExtend: -1e9, lastNuke: -1e9, lastBoxBreak: -1e9, lastDefPost: -1e9, lastSam: -1e9, envoisLibres: 0,
-      mode: "expansion", modeDepuis: 0, histPart: [], lastPaix: -1e9 };
+      mode: "expansion", modeDepuis: 0, histPart: [], lastPaix: -1e9, lastGuerre: -1e9, lastPatrouille: -1e9 };
   }
 
   // memoire (facultative, figée pendant la partie pour la reproductibilité) :
   //   { surcharges: { "<contexte_cle>" : { param: valeur } } }  → réglages appris pour une situation donnée
   // ------------------------------------------------------------------ lecture de la situation → mode de stratégie
   // expansion (normal) · consolidation (coalition / leader ciblé) · survie (grosse pression ou chute) · assaut (proche de la victoire)
-  function situation(obs, etat, p) {
+  // signature grossière d'une situation, pour apprendre « dans cette situation, quel mode gagne le plus »
+  function signatureSituation(x) {
+    const a = x.attaquants >= 2 ? "a2" : x.attaquants === 1 ? "a1" : "a0";
+    const pr = x.pression >= 1 ? "P2" : x.pression >= 0.3 ? "P1" : "P0";
+    const ch = x.chute >= 0.08 ? "c2" : x.chute >= 0.03 ? "c1" : "c0";
+    const pa = x.part >= 0.6 ? "t3" : x.part >= 0.3 ? "t2" : x.part >= 0.1 ? "t1" : "t0";
+    return [a, pr, ch, pa, x.leader ? "L" : "N"].join("");
+  }
+  const MODES = ["expansion", "consolidation", "survie", "assaut"];
+
+  function situation(obs, etat, p, choixModes) {
     const m = obs.moi, tk = obs.tick, part = m.tuiles / Math.max(1, obs.terres);
     const attaquants = new Set(m.attaquesRecues.filter((a) => a.de && obs.joueurs.some((q) => q.id === a.de && q.type !== "Bot")).map((a) => a.de));
     const pression = m.attaquesRecues.reduce((s, a) => s + a.troupes, 0) / Math.max(1, m.troupes);
@@ -192,8 +212,13 @@
     if (pression >= p.survPression || chute >= p.chuteSeuil) voulu = "survie";
     else if (attaquants.size >= p.coalAtk || (leader && part >= p.leaderCible && pression >= p.coalPression)) voulu = "consolidation";
     else if (part >= p.assautPart && attaquants.size === 0) voulu = "assaut";
+    // mode appris pour cette situation (mémoire de la version) : remplace la règle écrite à la main
+    const sig = signatureSituation({ attaquants: attaquants.size, pression, chute, part, leader });
+    const appris = choixModes && choixModes[sig];
+    const regle = voulu;
+    if (appris && MODES.includes(appris)) voulu = appris;
     const libre = voulu === "survie" || tk - etat.modeDepuis >= p.modeMin;
-    return { voulu: libre ? voulu : etat.mode, attaquants: [...attaquants], pression, chute, part, leader };
+    return { voulu: libre ? voulu : etat.mode, attaquants: [...attaquants], pression, chute, part, leader, sig, appris: !!appris, regle };
   }
 
   function decider(obs, etat0, params, memoire) {
@@ -205,11 +230,16 @@
     const changements = [];
     let sit = null;
     if (p.modeOn >= 0.5 && m.vivant) {
-      sit = situation(obs, etat, p);
+      sit = situation(obs, etat, p, memoire && memoire.choixModes);
       if (sit.voulu !== etat.mode) {
         changements.push({ tick: tk, action: "changement_mode", raison: etat.mode + " → " + sit.voulu, contexte_cle: ctx,
-          options: { attaquants: sit.attaquants.length, pression: +sit.pression.toFixed(2), chute: +sit.chute.toFixed(3), part: +sit.part.toFixed(3), leader: sit.leader } });
+          options: { attaquants: sit.attaquants.length, pression: +sit.pression.toFixed(2), chute: +sit.chute.toFixed(3), part: +sit.part.toFixed(3), leader: sit.leader,
+            sig: sit.sig, mode: sit.voulu, appris: sit.appris, regle: sit.regle } });
         etat.mode = sit.voulu; etat.modeDepuis = tk;
+      }
+      if (tk - (etat.lastSuiviMode || -1e9) >= 300) {   // échantillon régulier (situation, mode) : matière de l'apprentissage du choix de mode
+        etat.lastSuiviMode = tk;
+        changements.push({ tick: tk, action: "suivi_mode", raison: etat.mode, contexte_cle: ctx, options: { sig: sit.sig, mode: etat.mode, appris: sit.appris } });
       }
       ctx += "|" + etat.mode;
       const modes = (memoire && memoire.modes) || {};
@@ -363,7 +393,16 @@
     }
     // ---- intercepteurs (SAM)
     const nSam = m.sams || 0, coutSam = (obs.couts && obs.couts.SAMLauncher) || Infinity;
-    if (p.samOn >= 0.5 && tk - etat.lastSam >= 20) {
+    const coeur = p.coeurOn >= 0.5;
+    if (coeur && tk - etat.lastSam >= 20 && m.villes > 0) {
+      etat.lastSam = tk;
+      const bombes = (m.bombesRecues || 0) > 0;
+      const voulu = Math.ceil((m.niveauxVilles || m.villes) * p.coeurSamNiveaux);
+      if (m.or >= coutSam && (bombes || (m.niveauxSam || nSam) < voulu)) {
+        if (nSam < p.coeurSam) { actions.push({ type: "construire", unite: "SAM Launcher", place: "coeur" }); note("construire_sam", "cœur : SAM " + nSam + "/" + p.coeurSam); }
+        else { actions.push({ type: "ameliorer", unite: "SAM Launcher" }); note("empiler_sam", (bombes ? "bombe en approche" : "niveaux SAM " + (m.niveauxSam || nSam) + "/" + voulu) + " : SAM empilé au cœur"); }
+      }
+    } else if (p.samOn >= 0.5 && tk - etat.lastSam >= 20) {
       etat.lastSam = tk;
       const bombes = (m.bombesRecues || 0) > 0 && p.samSiBombes >= 0.5;
       const voulu = m.villes >= p.samMinVilles ? Math.ceil(m.villes * p.samParVille) : 0;
@@ -373,6 +412,17 @@
         } else {
           actions.push({ type: "construire", unite: "SAM Launcher" }); note("construire_sam", bombes ? "bombe en approche" : "SAM " + nSam + "/" + voulu);
         }
+      }
+    }
+    // ---- navires de guerre sur les routes commerciales
+    const zone = obs.commerce;   // { tile, n } : zone de mer où passent le plus de bateaux de commerce ennemis (calculée par l'adaptateur)
+    if (p.guerreOn >= 0.5 && m.ports > 0 && zone && zone.n >= p.guerreMinCommerce && tk - etat.lastGuerre >= 50) {
+      etat.lastGuerre = tk;
+      if ((m.navires || 0) < p.guerreNavires && m.or >= ((obs.couts && obs.couts.Warship) || Infinity)) {
+        actions.push({ type: "construire", unite: "Warship", cible: zone.tile }); note("navire_guerre", zone.n + " bateaux de commerce dans la zone", { options: zone });
+      } else if ((m.navires || 0) > 0 && tk - etat.lastPatrouille >= p.guerreEvery) {
+        etat.lastPatrouille = tk;
+        actions.push({ type: "patrouille", cible: zone.tile }); note("patrouille_commerce", zone.n + " bateaux de commerce dans la zone", { options: zone });
       }
     }
     // ---- économie
@@ -397,9 +447,13 @@
       voulu.sort((a, b) => a[2] / Math.max(1, a[1]) - b[2] / Math.max(1, b[1]));
       const choix = [];
       for (const [u, n, a] of voulu) if (a < n && m.or >= obs.couts[u]) choix.push(u);
-      if (tk >= p.firstCityTick && m.or >= obs.couts.City) choix.push("City");
+      if (tk >= p.firstCityTick && m.or >= obs.couts.City) {
+        if (coeur && m.villes >= p.coeurVilles) {
+          if (!choix.length) { actions.push({ type: "ameliorer", unite: "City" }); note("empiler_ville", "cœur : " + m.villes + " villes, on empile"); return { actions, decisions, etat }; }
+        } else choix.push("City");
+      }
       // l'adaptateur essaie dans l'ordre et s'arrête au premier bâtiment posé
-      if (choix.length) actions.push({ type: "construire", unite: choix[0], sinon: choix.slice(1) });
+      if (choix.length) actions.push({ type: "construire", unite: choix[0], sinon: choix.slice(1), ...(coeur ? { place: "coeur" } : {}) });
     }
     return { actions, decisions, etat };
   }
@@ -432,7 +486,7 @@
       g.s += v; g.n++; groupes.set(k, g);
     };
     for (const d of decisions) {
-      if (!d.contexte_cle || !d.action || d.action === "changement_mode") continue;
+      if (!d.contexte_cle || !d.action || d.action === "changement_mode" || d.action === "suivi_mode") continue;
       const p0 = partA(d.tick);
       if (p0 === null) continue;
       for (const [h, dt] of Object.entries(HORIZONS)) {
@@ -449,7 +503,7 @@
 
   const VERSION_CODE = "cerveau-2.2";
   const api = { VERSION_CODE, REGISTRE, PARAMS_DEFAUT, bornerParams, rng, hash32, contexteCle, choisirDepart,
-    etatInitial, decider, issueOfficielle, situation, evaluerDecisions };
+    etatInitial, decider, issueOfficielle, situation, evaluerDecisions, signatureSituation, MODES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else racine.OFIA_CERVEAU = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

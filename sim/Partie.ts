@@ -46,7 +46,7 @@ export function chargerVersion(nom: string) {
 const UNITE: Record<string, UnitType> = {
   City: UnitType.City, Port: UnitType.Port, Factory: UnitType.Factory, "Defense Post": UnitType.DefensePost,
   "Missile Silo": UnitType.MissileSilo, "Atom Bomb": UnitType.AtomBomb, "Hydrogen Bomb": UnitType.HydrogenBomb,
-  "SAM Launcher": UnitType.SAMLauncher,
+  "SAM Launcher": UnitType.SAMLauncher, Warship: UnitType.Warship,
 };
 const TYPE = (q: any) => (q.type() === PlayerType.Bot ? "Bot" : q.type() === PlayerType.Nation ? "Nation" : "Human");
 
@@ -134,6 +134,18 @@ export async function jouer(o: Options) {
   const cout = (u: UnitType) => Number(game.unitInfo(u).cost(game, me));
   const nb: number[] = [];
 
+  // zone de mer (cases de 60×60) où passent le plus de bateaux de commerce ennemis ; renvoie la case d'eau d'un de ces bateaux
+  const zoneCommerce = () => {
+    const cases = new Map<string, { n: number; tile: number }>();
+    for (const u of game.units(UnitType.TradeShip)) {
+      const ow = u.owner(); if (ow === me || me.isFriendly(ow)) continue;
+      const t = u.tile(), k = Math.floor(game.x(t) / 60) + ":" + Math.floor(game.y(t) / 60);
+      const c = cases.get(k) ?? { n: 0, tile: t }; c.n++; cases.set(k, c);
+    }
+    let best: { n: number; tile: number } | null = null;
+    for (const c of cases.values()) if (!best || c.n > best.n) best = c;
+    return best;
+  };
   // ---------------- observation (même format que l'adaptateur navigateur)
   const observer = () => {
     const vois = new Map<string, any>();
@@ -162,6 +174,9 @@ export async function jouer(o: Options) {
         or: Number(me.gold()), villes: me.unitCount(UnitType.City), ports: me.unitCount(UnitType.Port), usines: me.unitCount(UnitType.Factory),
         silos: me.units(UnitType.MissileSilo).length, postes: me.units(UnitType.DefensePost).length, cotier,
         sams: me.units(UnitType.SAMLauncher).length,
+        navires: me.units(UnitType.Warship).length,
+        niveauxVilles: me.units(UnitType.City).reduce((s, x) => s + x.level(), 0),
+        niveauxSam: me.units(UnitType.SAMLauncher).reduce((s, x) => s + x.level(), 0),
         bombesRecues: game.units(UnitType.AtomBomb, UnitType.HydrogenBomb, UnitType.MIRVWarhead)
           .filter((u) => u.owner() !== me && u.targetTile() !== undefined && game.owner(u.targetTile()!) === me).length,
         attaquesRecues: me.incomingAttacks().map((a) => ({ de: a.attacker().isPlayer() ? a.attacker().id() : null, troupes: a.troops() })),
@@ -170,13 +185,42 @@ export async function jouer(o: Options) {
         demandesRecues: me.incomingAllianceRequests().map((r) => r.requestor().id()),
       },
       joueurs,
+      commerce: zoneCommerce(),
       couts: { City: cout(UnitType.City), Port: cout(UnitType.Port), Factory: cout(UnitType.Factory), DefensePost: cout(UnitType.DefensePost),
-        MissileSilo: cout(UnitType.MissileSilo), SAMLauncher: cout(UnitType.SAMLauncher), AtomBomb: cout(UnitType.AtomBomb), HydrogenBomb: cout(UnitType.HydrogenBomb) },
+        MissileSilo: cout(UnitType.MissileSilo), SAMLauncher: cout(UnitType.SAMLauncher), Warship: cout(UnitType.Warship), AtomBomb: cout(UnitType.AtomBomb), HydrogenBomb: cout(UnitType.HydrogenBomb) },
     };
   };
 
   // ---------------- exécution technique des actions abstraites
-  const construire = (u: UnitType, face?: string): boolean => {
+  // « cœur » : case de notre territoire la plus loin des frontières (villes), ou la plus sûre près des villes (SAM)
+  const placerCoeur = (u: UnitType): boolean => {
+    const tiles = [...me.tiles()], bord = [...me.borderTiles()];
+    if (!tiles.length || !bord.length) return false;
+    const pasB = Math.max(1, Math.floor(bord.length / 300)), echB = bord.filter((_, i) => i % pasB === 0);
+    const villes = me.units(UnitType.City).map((x) => x.tile());
+    const cx = villes.length ? villes.reduce((s, t) => s + game.x(t), 0) / villes.length : 0, cy = villes.length ? villes.reduce((s, t) => s + game.y(t), 0) / villes.length : 0;
+    const cands: [number, number][] = [];
+    for (let k = 0; k < 120; k++) {
+      const t = tiles[rnd.nextInt(0, tiles.length)];
+      if (game.isBorder(t)) continue;
+      const x = game.x(t), y = game.y(t);
+      let dmin = Infinity; for (const b of echB) { const d = Math.abs(game.x(b) - x) + Math.abs(game.y(b) - y); if (d < dmin) dmin = d; }
+      const dv = villes.length ? Math.abs(x - cx) + Math.abs(y - cy) : 0;
+      // SAM : rester près des villes (portée 70+) ; ville / usine : surtout loin des frontières, en restant groupé
+      const score = u === UnitType.SAMLauncher ? dmin - 2 * Math.max(0, dv - 40) : dmin - 0.3 * dv;
+      cands.push([score, t]);
+    }
+    cands.sort((a, b) => b[0] - a[0]);
+    for (const [, t] of cands.slice(0, 25)) { const ok = me.canBuild(u, t); if (ok !== false) { send({ type: "build_unit", unit: u, tile: ok }); return true; } }
+    return false;
+  };
+  const construire = (u: UnitType, face?: string, place?: string, cible?: number): boolean => {
+    if (u === UnitType.Warship) {
+      if (cible === undefined) return false;
+      const ok = me.canBuild(u, cible); if (ok === false) return false;
+      send({ type: "build_unit", unit: u, tile: cible }); return true;   // le jeu le construit au port le plus proche et l'envoie patrouiller là
+    }
+    if (place === "coeur" && u !== UnitType.Port && u !== UnitType.DefensePost && placerCoeur(u)) return true;
     if (u === UnitType.DefensePost && face) {
       const foe = game.player(face as any); const bt = [...me.borderTiles()];
       for (let k = 0; k < 60 && bt.length; k++) {
@@ -233,7 +277,8 @@ export async function jouer(o: Options) {
       case "allianceRompre": send({ type: "breakAlliance", recipient: a.joueur }); break;
       case "allianceProlonger": send({ type: "allianceExtension", recipient: a.joueur }); break;
       case "debarquement": debarquer(a); break;
-      case "construire": for (const u of [a.unite, ...(a.sinon ?? [])]) if (construire(UNITE[u], a.face)) break; break;
+      case "construire": for (const u of [a.unite, ...(a.sinon ?? [])]) if (construire(UNITE[u], a.face, a.place, a.cible)) break; break;
+      case "patrouille": { const ids = me.units(UnitType.Warship).map((x) => x.id()); if (ids.length) send({ type: "move_warship", unitIds: ids, tile: a.cible }); break; }
       case "ameliorer": for (const u of [a.unite, ...(a.sinon ?? [])]) if (ameliorer(UNITE[u])) break; break;
       case "bombe": {
         const cible = game.player(a.cible); const villes = cible.units(UnitType.City);
