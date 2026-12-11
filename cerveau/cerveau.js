@@ -115,6 +115,12 @@
     cibleOn: P(0, 0, 1, "diplomatie", "1 = désigner notre cible : nos alliés nations l'attaquent avec nous"),
     meneurDiplo: P(0, 0, 1, "diplomatie", "1 = quand on mène largement, alliance demandée à toutes les nations (elles ne bombardent pas un allié)"),
     meneurFacteur: P(3, 1.5, 6, "diplomatie", "on « mène » quand nos terres ≥ ce facteur × la médiane des 10 suivants (les nations réagissent à 6)"),
+    // finisseur : 60 % des défaites de la championne arrivent APRÈS avoir eu ≥ 50 % de la carte (elle se replie, se fait grignoter)
+    finirOn: P(0, 0, 1, "finir", "1 = au-delà de finirPart des terres, on finit la partie : attaque continue, plus de défense ni d'agrandissement"),
+    finirPart: P(0.45, 0.25, 0.7, "finir", "part des terres à partir de laquelle on passe en finisseur"),
+    finirReserve: P(0.2, 0.05, 0.5, "finir", "réserve gardée en finisseur (part des troupes max)"),
+    finirTrigger: P(0.4, 0.2, 0.8, "finir", "on attaque dès que troupes/max dépasse ce seuil en finisseur"),
+    finirTrahir: P(0, 0, 1, "finir", "1 = en finisseur, un allié qui nous enferme peut être attaqué"),
     gardeMin: P(0, 0, 0.6, "attaque", "part minimale des troupes max gardée à la maison, toutes attaques confondues (0 = pas de garde)"),
     trahisonOff: P(0, 0, 1, "diplomatie", "1 = ne jamais rompre une alliance (les nations attaquent les traîtres)"),
     couronneOn: P(0, 0, 1, "diplomatie", "1 = attaquer le leader adverse qui s'échappe avec ≥ 12 % de ses troupes, pour que les nations s'y joignent"),
@@ -296,6 +302,13 @@
       ctx += "|" + etat.mode;
       const modes = (memoire && memoire.modes) || {};
       if (modes[etat.mode]) p = bornerParams({ ...p, ...modes[etat.mode] });
+    }
+    if (p.finirOn >= 0.5 && m.vivant && m.tuiles / Math.max(1, obs.terres) >= p.finirPart) {
+      p = bornerParams({ ...p, trigger: p.finirTrigger, reserve: p.finirReserve, attackEvery: Math.min(p.attackEvery, 40), defPosts: 0,
+        upgPart: Math.min(p.upgPart, 0.1), recoverBelow: 0, targetWeakest: 1, frappeOn: 1, nukeLeader: 1,
+        trahisonOff: p.finirTrahir >= 0.5 ? 0 : p.trahisonOff, defendRatio: Math.max(p.defendRatio, 0.6) });
+      if (!etat.finisseur) { etat.finisseur = tk; changements.push({ tick: tk, action: "finisseur", raison: "≥ " + p.finirPart + " des terres : on finit la partie", contexte_cle: ctx }); }
+      ctx += "|finir";
     }
     const R = rng((obs.graine || "") + ":" + tk);
     const actions = [], decisions = changements;
