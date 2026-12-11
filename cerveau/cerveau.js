@@ -129,6 +129,10 @@
     colonRatio: P(0.6, 0.1, 2, "colonie", "on ne vise que des nations dont les troupes ≤ ce ratio × nos troupes disponibles"),
     gardeMin: P(0, 0, 0.6, "attaque", "part minimale des troupes max gardée à la maison, toutes attaques confondues (0 = pas de garde)"),
     trahisonOff: P(0, 0, 1, "diplomatie", "1 = ne jamais rompre une alliance (les nations attaquent les traîtres)"),
+    fuyardFacteur: P(6, 2, 8, "diplomatie", "le leader adverse « s'échappe » quand ses terres ≥ ce facteur × la médiane des 10 suivants (moteur : Moyen 6, Difficile 4, Impossible 3)"),
+    allierForts: P(0, 0, 1, "diplomatie", "1 = demander l'alliance aux voisins nettement plus faibles (sauf notre cible) : les nations acceptent quand on les menace (moteur)"),
+    allierRatio: P(1.6, 1, 4, "diplomatie", "… quand nos troupes ≥ les leurs × ce facteur (moteur : Moyen 2,5, Difficile/Impossible 1,5)"),
+    allierMax: P(0.24, 0.05, 0.6, "diplomatie", "… sans dépasser cette part des nations en alliés (moteur : refus au-delà de 25 % en Impossible, 50 % en Difficile)"),
     couronneOn: P(0, 0, 1, "diplomatie", "1 = attaquer le leader adverse qui s'échappe avec ≥ 12 % de ses troupes, pour que les nations s'y joignent"),
     // épargne : sans elle, l'or part en petites dépenses et on n'a jamais de quoi poser un SAM ou un silo
     epargneOn: P(0, 0, 1, "defense", "1 = mettre l'or de côté pour les SAM / le silo avant toute autre dépense"),
@@ -401,7 +405,7 @@
     const classes = [{ id: m.id, tuiles: m.tuiles, moi: true }, ...obs.joueurs.filter((q) => q.vivant && q.type !== "Bot")].sort((a, b) => b.tuiles - a.tuiles);
     const champ10 = classes.slice(1, 11), med = champ10.length ? champ10[Math.ceil(champ10.length / 2) - 1].tuiles : 0;
     const onMene = p.meneurDiplo >= 0.5 && classes[0] && classes[0].moi && med > 0 && m.tuiles >= med * p.meneurFacteur;
-    const fuyard = classes[0] && !classes[0].moi && med > 0 && classes[0].tuiles >= med * 6 ? joueurs.get(classes[0].id) : null;
+    const fuyard = classes[0] && !classes[0].moi && med > 0 && classes[0].tuiles >= med * p.fuyardFacteur ? joueurs.get(classes[0].id) : null;
     const pasDeTrahison = p.trahisonOff >= 0.5 || onMene;
     if (onMene && tk - (etat.lastMeneur || -1e9) >= 300) {
       etat.lastMeneur = tk;
@@ -428,6 +432,21 @@
       etat.lastAsk = tk;
       for (const q of voisins) if (q.type !== "Bot" && !q.allie && q.troupes > m.troupes * p.askAbove && q.peutDemanderAlliance) {
         actions.push({ type: "allianceDemander", joueur: q.id }); note("alliance_demander", "voisin plus fort", { cible: q.id });
+      }
+    }
+    // alliances « par la peur » : une nation accepte un voisin qui la menace ; on garde le plus faible comme cible
+    if (p.allierForts >= 0.5 && !onMene && tk - (etat.lastFort || -1e9) >= p.askEvery) {
+      etat.lastFort = tk;
+      const nations = obs.joueurs.filter((q) => q.vivant && q.type !== "Bot");
+      let allies = nations.filter((q) => q.allie).length;
+      const plafond = Math.floor(nations.length * p.allierMax);
+      const ennemis = voisins.filter((q) => q.type !== "Bot" && !q.allie).sort((a, b) => a.troupes - b.troupes);
+      for (const q of ennemis.slice(1)) {
+        if (allies >= plafond) break;
+        if (q.peutDemanderAlliance && m.troupes >= q.troupes * p.allierRatio) {
+          actions.push({ type: "allianceDemander", joueur: q.id }); allies++;
+          note("alliance_force", "voisin menacé par nous × " + p.allierRatio + " : il accepte, un front de moins", { cible: q.id });
+        }
       }
     }
     if (tk - etat.lastLeader >= p.leaderEvery) {
