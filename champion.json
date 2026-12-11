@@ -3,25 +3,26 @@
  "champion": "g004b",
  "mesure": {
   "n": 50,
-  "v": 23,
-  "tick": 21671
+  "v": 22,
+  "tick": 19311
  },
  "force_reelle": {
-  "v": 23,
-  "n": 50
+  "v": 45,
+  "n": 100
  },
- "jeu_en_cours": "frais-005",
+ "jeu_en_cours": "frais-006",
  "testees": [
   "g004b",
-  "g005a",
-  "g005b",
-  "g005c",
-  "g005d",
-  "g005e"
+  "g006a",
+  "g006b",
+  "g006c",
+  "g006d",
+  "g006e"
  ],
  "historique": {
   "frais-004": "v13b",
-  "frais-005": "g004b"
+  "frais-005": "g004b",
+  "frais-006": "g004b"
  },
- "maj": "2026-12-11T02:42:17.079188+00:00"
+ "maj": "2026-12-11T03:46:43.045543+00:00"
 }
