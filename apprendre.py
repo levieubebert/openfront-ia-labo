@@ -376,8 +376,9 @@ def main():
     f_niv = os.path.join(ICI, "niveau.txt")
     if os.path.exists(f_niv):
         niv = open(f_niv, encoding="utf8").read().strip()
-        if niv in ("Easy", "Medium", "Hard", "Impossible"):
-            o.diff = niv
+        NIV = ["Easy", "Medium", "Hard", "Impossible"]
+        if niv in NIV and NIV.index(niv) > NIV.index(o.diff if o.diff in NIV else "Easy"):
+            o.diff = niv          # on ne redescend jamais de niveau
 
     if not o.essai and lots_en_cours():
         print("Des lots tournent encore : on attend le prochain passage.")
@@ -607,7 +608,7 @@ def main():
     if charger(champ)["params"].get("modeOn", 0) >= 0.5:
         fr = random.Random(f"fourches-{gen}")
         gf = [f"{g}~{mo}@{fr.choice([4000, 8000, 12000, 16000, 20000, 26000])}+3000"
-              for g in graines_n[:10] for mo in ("expansion", "consolidation", "survie", "assaut")]
+              for g in graines_n[:25] for mo in ("expansion", "consolidation", "survie", "assaut")]
         lancer.append((gf, o.diff, champ, "et-si", ""))
         journal.append(f"Simulations « et si » : {len(gf)} parties de {champ} avec un mode imposé (apprentissage du réseau).")
     journal.append(f"Génération {gen} jouée sur 50 départs frais ({jeu_n}) : " + ", ".join(testees))
@@ -616,6 +617,14 @@ def main():
         json.dump({"diff": o.diff, "champion": champ, "mesure": sc, "force_reelle": cumul, "jeu_en_cours": jeu_n, "testees": testees,
                    "historique": hist, "maj": datetime.datetime.now(datetime.timezone.utc).isoformat()},
                   open(f_ch, "w", encoding="utf8"), ensure_ascii=False, indent=1)
+    # niveau d'entraînement : dès que la championne gagne ≥ 85 % des parties jamais vues (≥ 100 parties) au simulateur,
+    # l'entraînement passe au niveau supérieur sans attendre la validation dans le navigateur (qui suit à son rythme).
+    NIV = ["Easy", "Medium", "Hard", "Impossible"]
+    if not o.essai and o.diff in NIV[:-1] and cumul.get("n", 0) >= 100 and cumul["v"] / cumul["n"] >= 0.85:
+        suivant = NIV[NIV.index(o.diff) + 1]
+        open(os.path.join(ICI, "niveau.txt"), "w", encoding="utf8", newline="\n").write(suivant + "\n")
+        sh("git", "add", "niveau.txt")
+        journal.append(f"🎯 {champ} gagne {cumul['v']}/{cumul['n']} parties jamais vues en {o.diff} : l'entraînement passe en {suivant} à la prochaine génération.")
     # bonnes / mauvaises décisions (IA et joueur), d'après les connaissances de la mémoire commune
     try:
         rows = c.execute("""SELECT contexte_cle, action, succes, n_parties FROM connaissances
