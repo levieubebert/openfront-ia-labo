@@ -121,6 +121,12 @@
     finirReserve: P(0.2, 0.05, 0.5, "finir", "réserve gardée en finisseur (part des troupes max)"),
     finirTrigger: P(0.4, 0.2, 0.8, "finir", "on attaque dès que troupes/max dépasse ce seuil en finisseur"),
     finirTrahir: P(0, 0, 1, "finir", "1 = en finisseur, un allié qui nous enferme peut être attaqué"),
+    // colonisation : sans voisin attaquable, choisir une nation d'un autre continent et y débarquer en force jusqu'à y prendre pied
+    colonOn: P(0, 0, 1, "colonie", "1 = enfermé : grosses vagues de débarquement sur UNE nation choisie (la plus faible), au lieu de petits bateaux au hasard"),
+    colonPart: P(0.3, 0, 0.7, "colonie", "on ne colonise qu'à partir de cette part des terres (avant : on grandit chez soi)"),
+    colonFrac: P(0.5, 0.15, 0.9, "colonie", "part des troupes disponibles envoyée à chaque vague de colonisation"),
+    colonEvery: P(120, 30, 600, "colonie", "ticks entre deux vagues de colonisation"),
+    colonRatio: P(0.6, 0.1, 2, "colonie", "on ne vise que des nations dont les troupes ≤ ce ratio × nos troupes disponibles"),
     gardeMin: P(0, 0, 0.6, "attaque", "part minimale des troupes max gardée à la maison, toutes attaques confondues (0 = pas de garde)"),
     trahisonOff: P(0, 0, 1, "diplomatie", "1 = ne jamais rompre une alliance (les nations attaquent les traîtres)"),
     couronneOn: P(0, 0, 1, "diplomatie", "1 = attaquer le leader adverse qui s'échappe avec ≥ 12 % de ses troupes, pour que les nations s'y joignent"),
@@ -414,7 +420,25 @@
       }
       const ennemis = voisins.filter((q) => q.type !== "Bot" && !q.allie);
       const enferme = tk >= p.boxedFrom && !ennemis.length && !bots.length && (obs.terreLibreVoisine === 0 || tk < etat.noWildUntil) && m.troupes / max >= p.trigger;
-      if (m.cotier && tk - etat.lastBoat >= (enferme ? p.boxedBoatEvery : p.boatEvery) && home - max * exK > 1) {
+      // colonisation : une cible d'outre-mer gardée jusqu'à devenir voisine (alors les attaques terrestres prennent le relais)
+      const colonise = p.colonOn >= 0.5 && m.cotier && m.tuiles / Math.max(1, obs.terres) >= p.colonPart && !ennemis.length && !bots.length && (obs.terreLibreVoisine === 0 || tk < etat.noWildUntil);
+      if (colonise && tk - (etat.lastColon || -1e9) >= p.colonEvery && home - max * p.reserve > 1) {
+        const dispo = home - max * p.reserve;
+        let c = etat.colonie && joueurs.get(etat.colonie);
+        if (!c || !c.vivant || c.allie || c.voisin || tk - (etat.colonieDepuis || 0) > 4000) {
+          const cands = obs.joueurs.filter((q) => q.vivant && q.type !== "Bot" && !q.allie && !q.voisin && q.troupes <= dispo * p.colonRatio)
+            .sort((a, b) => a.troupes - b.troupes);
+          c = cands[0] || obs.joueurs.filter((q) => q.vivant && q.type === "Bot" && !q.voisin).sort((a, b) => a.troupes - b.troupes)[0] || null;
+          etat.colonie = c ? c.id : null; etat.colonieDepuis = tk;
+        }
+        if (c) {
+          etat.lastColon = tk;
+          actions.push({ type: "colonie", cible: c.id, troupes: dispo * p.colonFrac });
+          note("colonie", "plus de voisin attaquable : débarquement en force sur une nation d'outre-mer", { cible: c.id, troupes: dispo * p.colonFrac });
+          home -= dispo * p.colonFrac;
+        }
+      }
+      if (!(colonise && etat.colonie) && m.cotier && tk - etat.lastBoat >= (enferme ? p.boxedBoatEvery : p.boatEvery) && home - max * exK > 1) {
         etat.lastBoat = tk;
         const dispo = home - max * exK;
         const frac = enferme ? p.boxedBoatFrac : p.boatFrac;

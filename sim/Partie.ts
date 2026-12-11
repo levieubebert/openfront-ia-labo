@@ -297,6 +297,18 @@ export async function jouer(o: Options) {
     }
     return 0;
   };
+  const coloniser = (a: any) => {
+    if (me.unitCount(UnitType.TransportShip) >= game.config().boatMaxNumber()) return 0;
+    let q: any; try { q = game.player(a.cible); } catch (e) { return 0; }
+    if (!q || !q.isAlive()) return 0;
+    const cotes = [...q.borderTiles()].filter((t: any) => game.isOceanShore(t)); if (!cotes.length) return 0;
+    for (let i = 0; i < 20; i++) {
+      const t = cotes[rnd.nextInt(0, cotes.length)];
+      if (canBuildTransportShip(game, me, t) === false) continue;
+      send({ type: "boat", troops: a.troupes, dst: t }); return a.troupes;
+    }
+    return 0;
+  };
   // superposition : améliore le bâtiment de ce type au niveau le plus bas (tirage reproductible parmi les ex aequo)
   const ameliorer = (u: UnitType, niveauMax?: number): boolean => {
     const ok = me.units(u).filter((x) => me.canUpgradeUnit(x) && !(niveauMax && x.level() >= niveauMax));
@@ -324,6 +336,7 @@ export async function jouer(o: Options) {
       case "allianceRompre": send({ type: "breakAlliance", recipient: a.joueur }); break;
       case "allianceProlonger": send({ type: "allianceExtension", recipient: a.joueur }); break;
       case "debarquement": debarquer(a); break;
+      case "colonie": coloniser(a); break;
       case "construire": for (const u of [a.unite, ...(a.sinon ?? [])]) if (construire(UNITE[u], a.face, a.place, a.cible)) break; break;
       case "frappe": {
         // 1) bombe H en attente : elle part pendant que les SAM ennemis rechargent (9 s après avoir tiré)
