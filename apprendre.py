@@ -372,6 +372,12 @@ def main():
     a.add_argument("--enfants", type=int, default=5)
     a.add_argument("--essai", action="store_true")
     o = a.parse_args()
+    # niveau validé dans le vrai jeu (5 victoires d'affilée du bot seul) : le serveur du PC écrit le niveau suivant ici
+    f_niv = os.path.join(ICI, "niveau.txt")
+    if os.path.exists(f_niv):
+        niv = open(f_niv, encoding="utf8").read().strip()
+        if niv in ("Easy", "Medium", "Hard", "Impossible"):
+            o.diff = niv
 
     if not o.essai and lots_en_cours():
         print("Des lots tournent encore : on attend le prochain passage.")
@@ -423,6 +429,10 @@ def main():
             champ, sc = meilleur, sm
         else:
             journal.append(f"{champ} reste championne ({sc['v']}/{sc['n']}) : aucune variante ne la bat d'au moins {MARGE} victoires.")
+    elif etat.get("champion") and etat.get("diff") and etat["diff"] != o.diff:
+        # changement de niveau : la championne repart sur des départs frais au nouveau niveau, avec ses variantes
+        champ = etat["champion"]; sc = {"v": 0, "n": 0, "tick": 10 ** 9}; deuxieme = None; classement = [(champ, sc)]
+        journal.append(f"Changement de niveau : {etat['diff']} → {o.diff}. {champ} repart sur 50 départs frais en {o.diff}.")
     else:
         # amorçage : les meilleures versions connues (mesurées sur les 50 départs habituels) passent sur des départs frais
         b = bilan(c, o.diff, "regression")
