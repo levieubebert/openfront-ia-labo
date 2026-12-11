@@ -86,3 +86,21 @@ Zones de départ : 15 zones mesurées ; meilleures 4:1 +17%, 4:2 +14%, 5:2 +8% ;
 Génération 6 jouée sur 50 départs frais (frais-006) : g004b, g006a, g006b, g006c, g006d, g006e
 Décisions les plus sûres : debarquement [milieu|p3|r1|calme|voisins_ok|expansion] 100% (4 parties); debarquement [milieu|p2|r1|calme|voisins_ok|expansion] 93% (6 parties); alliance_demander [debut|p0|r1|calme|voisin_fort|expansion] 93% (6 parties); attaque_nation [milieu|p2|r1|calme|voisins_ok|expansion] 92% (6 parties); attaque_nation [milieu|p3|r1|calme|voisins_ok|expansion] 97% (4 parties)
 Décisions à éviter : paix_attaquant [milieu|p1|r4|menace|voisins_ok|survie] 0% (2 parties); rompre_enferme [milieu|p1|r4|calme|voisins_ok|expansion] 0% (2 parties); ameliorer [milieu|p0|r4|menace|voisin_fort|survie] 0% (2 parties); alliance_demander [fin|p2|r2|menace|voisin_fort|survie] 0% (2 parties); alliance_demander [fin|p2|r2|menace|voisin_fort|expansion] 0% (2 parties)
+
+## 2026-12-11 04:49 UTC · Medium
+Départs frais frais-006 : g006b 25/50, g006a 24/50, g004b 21/50, g006c 19/50, g006d 16/50, g006e 6/50
+Nouvelle championne : g006b (25/50) bat g004b (21/50) sur les mêmes départs.
+Force réelle de g006b : 25/50 victoires sur départs frais (50%).
+Choix du mode : 134 situations observées, 31 avec un mode nettement meilleur (a0P0c0t0N→consolidation, a1P1c0t0N→assaut, a2P1c0t0N→consolidation, a2P1c1t0N→expansion, a0P0c0t1N→consolidation, a0P0c0t1L→expansion)
+Recherche guidée (réglage → sens, gain moyen observé) : upgSam ↓ +8%, trahisonOff ↑ +4%, acceptAllies ↑ +4%, boxBreak ↓ +4%, boatFrac ↓ +4%, guerreNavires ↓ +3%
+Navigateur (vrai jeu) : v11a assistée 1/1, v8a assistée 1/2, v7a assistée 0/1,  seule 0/2
+Style de l'utilisateur (3 partie(s) assistée(s) gagnée(s)) : construire_Warship 16, debarquement 15, attaque_nation 4, construire_Port 1, construire_SAM_Launcher 0, ameliorer_Port 0
+Zones de départ : 15 zones mesurées ; meilleures 4:1 +17%, 4:2 +14%, 5:2 +9% ; pires 7:0 -17%, 6:1 -16%, 6:0 -14%
+- g007a : Génération 7 : g006b + mutation de boatEvery, botNeed, modes.assaut.acceptAbove, modes.assaut.guerreEvery, spawnAvoid
+- g007b : Génération 7 : g006b × g006a + mutation de boatEvery, counter, menaceOn, midKeep, modes.assaut, modes.consolidation.guerreNavires, nukeMinCities, paixAttaquants, reserve + imitation de l'utilisateur (3 victoire(s) : guerreOn=1, guerreNavires=4, guerreMinCommerce=1, boatEvery=49, boatFrac=0.439)
+- g007c : Génération 7 : g006b + recherche guidée : upgSam=0.85, trahisonOff=1, acceptAllies=1
+- g007d : Génération 7 : g006b + choix du mode, table apprise (31 situations)
+- g007e : Génération 7 : g006b + choix du mode, exploration : a0P0c0t3L→survie, a0P0c0t1N→expansion
+Génération 7 jouée sur 50 départs frais (frais-007) : g006b, g007a, g007b, g007c, g007d, g007e
+Décisions les plus sûres : debarquement [milieu|p3|r1|calme|voisins_ok|expansion] 100% (4 parties); debarquement [milieu|p2|r1|calme|voisins_ok|expansion] 93% (6 parties); alliance_demander [debut|p0|r1|calme|voisin_fort|expansion] 93% (6 parties); attaque_nation [milieu|p2|r1|calme|voisins_ok|expansion] 92% (6 parties); attaque_nation [milieu|p3|r1|calme|voisins_ok|expansion] 97% (4 parties)
+Décisions à éviter : paix_attaquant [milieu|p1|r4|menace|voisins_ok|survie] 0% (2 parties); rompre_enferme [milieu|p1|r4|calme|voisins_ok|expansion] 0% (2 parties); ameliorer [milieu|p0|r4|menace|voisin_fort|survie] 0% (2 parties); alliance_demander [fin|p2|r2|menace|voisin_fort|survie] 0% (2 parties); alliance_demander [fin|p2|r2|menace|voisin_fort|expansion] 0% (2 parties)
