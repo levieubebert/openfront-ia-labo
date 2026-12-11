@@ -6,6 +6,7 @@ on:
     inputs:
       diff: { description: "niveau (vide = tous)", default: "Medium" }
       min_parties: { default: "150" }
+      synthetique: { description: "contrôle sur données fabriquées", type: boolean, default: false }
 permissions: { contents: read }
 jobs:
   entrainer:
@@ -18,7 +19,7 @@ jobs:
       - run: git fetch -q origin donnees && git worktree add -f -q donnees origin/donnees
       - name: Entraînement
         run: |
-          python reseau.py --donnees donnees ${{ inputs.diff && format('--diff {0}', inputs.diff) || '' }} --min-parties "${{ inputs.min_parties }}" --sortie reseau.json | tee resume.txt
+          python reseau.py ${{ inputs.synthetique && '--synthetique' || '' }} --donnees donnees ${{ inputs.diff && format('--diff {0}', inputs.diff) || '' }} --min-parties "${{ inputs.min_parties }}" --sortie reseau.json | tee resume.txt
           { echo '```'; cat resume.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with: { name: reseau, path: reseau.json, if-no-files-found: ignore, retention-days: 30 }

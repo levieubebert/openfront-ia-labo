@@ -152,7 +152,25 @@ if __name__ == "__main__":
     a.add_argument("--diff", default=None)
     a.add_argument("--sortie", default="reseau.json")
     a.add_argument("--min-parties", type=int, default=150)
+    a.add_argument("--synthetique", action="store_true", help="contrôle : données fabriquées où « assaut » gagne quand part > 0.4")
     o = a.parse_args()
+    if o.synthetique:
+        import random as _r
+        g = _r.Random(1); L = []
+        for j in range(400):
+            for k in range(40):
+                x = [g.random() for _ in range(N_CARAC)]; mo = g.randrange(4)
+                pw = 0.2 + 0.5 * x[1] + (0.25 if (mo == 3) == (x[1] > 0.4) else -0.15)
+                L.append((x, mo, 1.0 if g.random() < pw else 0.0, f"j{j}", 1.0))
+        R, info = entrainer(L)
+        x_lo = [0.5] * N_CARAC; x_lo[1] = 0.1; x_hi = [0.5] * N_CARAC; x_hi[1] = 0.8
+        import math
+        def proba(x):
+            z = [(v - R["moy"][i]) / R["ecart"][i] for i, v in enumerate(x)]
+            h = [math.tanh(sum(w * z[i] for i, w in enumerate(l)) + R["b1"][j]) for j, l in enumerate(R["W1"])]
+            return {m: round(1 / (1 + math.exp(-(sum(w * h[j] for j, w in enumerate(R["W2"][k])) + R["b2"][k]))), 3) for k, m in enumerate(MODES)}
+        print(json.dumps(info, ensure_ascii=False)); print("part 0.1 :", proba(x_lo)); print("part 0.8 :", proba(x_hi))
+        raise SystemExit
     R, txt, info = apprendre(o.donnees, o.diff, o.min_parties)
     print(txt)
     print(json.dumps(info, ensure_ascii=False, indent=1))
