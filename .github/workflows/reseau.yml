@@ -7,6 +7,7 @@ on:
       diff: { description: "niveau (vide = tous)", default: "Medium" }
       min_parties: { default: "150" }
       synthetique: { description: "contrôle sur données fabriquées", type: boolean, default: false }
+      essai_boucle: { description: "simuler la prochaine génération (Optuna compris), sans rien écrire ni lancer", type: boolean, default: false }
 permissions: { contents: read }
 jobs:
   entrainer:
@@ -15,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q numpy
+      - run: pip install -q numpy lightgbm optuna
       - run: git fetch -q origin donnees && git worktree add -f -q donnees origin/donnees
       - name: Entraînement
         run: |
@@ -23,3 +24,6 @@ jobs:
           { echo '```'; cat resume.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with: { name: reseau, path: reseau.json, if-no-files-found: ignore, retention-days: 30 }
+      - name: Prochaine génération (essai)
+        if: inputs.essai_boucle
+        run: python apprendre.py --donnees donnees --diff Medium --essai | tee -a essai.txt; { echo '```'; cat essai.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

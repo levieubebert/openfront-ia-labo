@@ -274,7 +274,20 @@
     ].map((v) => +(+v || 0).toFixed(4));
   }
   // réseau : x normalisé → tanh (couche cachée) → une sortie sigmoïde par mode = P(victoire si on joue ce mode)
+  // modèle à arbres (LightGBM exporté) : nœud = [mesure, seuil, gauche, droite], feuille = nombre ; entrées = x + mode (4 colonnes 0/1)
+  function arbresProba(R, x) {
+    if (!R.arbres || x.length !== R.n_carac) return null;
+    const out = {};
+    R.modes.forEach((mo, k) => {
+      const f = x.concat(R.modes.map((_, j) => (j === k ? 1 : 0)));
+      let s = 0;
+      for (let a of R.arbres) { while (Array.isArray(a)) a = f[a[0]] <= a[1] ? a[2] : a[3]; s += a; }
+      out[mo] = 1 / (1 + Math.exp(-s));
+    });
+    return out;
+  }
   function reseauProba(R, x) {
+    if (R && R.type === "arbres") return arbresProba(R, x);
     if (!R || !R.W1 || x.length !== R.moy.length) return null;
     const z = x.map((v, i) => (v - R.moy[i]) / (R.ecart[i] || 1));
     const h = R.W1.map((ligne, j) => Math.tanh(ligne.reduce((s, w, i) => s + w * z[i], R.b1[j])));

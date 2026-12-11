@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q numpy          # entraînement du réseau (reseau.py)
+      - run: pip install -q numpy lightgbm optuna          # entraînement du réseau (reseau.py)
       - name: Pause ?
         id: pause
         run: test -f PAUSE && echo "p=1" >> "$GITHUB_OUTPUT" || echo "p=0" >> "$GITHUB_OUTPUT"

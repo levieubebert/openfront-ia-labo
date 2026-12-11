@@ -438,10 +438,21 @@ def main():
     R = None
     try:
         import reseau
-        R, txt_r, _ = reseau.apprendre(o.donnees, o.diff)
+        R, txt_r, info_r = reseau.apprendre(o.donnees, o.diff)
         journal.append("Réseau appris : " + txt_r)
+        if not o.essai:
+            json.dump(info_r, open(os.path.join(ICI, "reseau_info.json"), "w", encoding="utf8"), ensure_ascii=False, indent=1)
     except Exception as e:                               # numpy absent, données illisibles... : la génération continue sans réseau
         journal.append(f"Réseau appris : indisponible ({e.__class__.__name__}: {e})")
+    # Optuna : deux variantes proposées à partir de toutes les versions déjà mesurées (remplacent mutation simple et recherche guidée)
+    props = []
+    try:
+        import optimiseur
+        props, txt_o = optimiseur.proposer(c, o.diff, parent["params"], reg, BASCULES, FIXES, bilan, charger,
+                                           etat.get("historique", {}), n=2, graine=gen)
+        journal.append("Optuna : " + txt_o)
+    except Exception as e:
+        journal.append(f"Optuna : indisponible ({e.__class__.__name__}: {e})")
     zones = zones_depart(c, o.diff)
     if zones:
         pires = sorted(zones.items(), key=lambda kv: kv[1])[:3]; meilleures = sorted(zones.items(), key=lambda kv: -kv[1])[:3]
@@ -474,11 +485,16 @@ def main():
             mem["choixModes"] = choix
             p, chang = dict(base["params"]), {"choixModes": quoi}
             desc = f"Génération {gen} : {a_modes[0]} + choix du mode, {quoi}"
+        elif i in (0, 2) and len(props) > (i // 2) and props[i // 2]:
+            ch = props[i // 2]
+            p = dict(parent["params"]); p.update(ch); chang = dict(ch)
+            mem = json.loads(json.dumps(parent.get("memoire") or {}))
+            desc = f"Génération {gen} : {champ} + réglages proposés par Optuna : " + ", ".join(f"{k}={v}" for k, v in list(ch.items())[:8]) + ("…" if len(ch) > 8 else "")
         else:
             p, chang, mem = muter(rng, parent, autre if croise else None, reg)
             desc = f"Génération {gen} : {champ}" + (f" × {deuxieme}" if croise else "") + " + mutation de " + ", ".join(sorted(chang))
         # une variante suit la recherche guidée (indices tirés de toutes les versions déjà testées)
-        if i == 2 and dirs:
+        if i == 2 and dirs and not (len(props) > 1 and props[1]):
             p, ch = guider(dict(parent["params"]), dirs, reg)
             if ch:
                 chang = ch; mem = json.loads(json.dumps(parent.get("memoire") or {}))
@@ -539,6 +555,8 @@ def main():
     if os.path.exists(os.path.join(ICI, "candidats.txt")):
         sh("git", "rm", "-q", "candidats.txt")
     sh("git", "add", "versions", "apprentissage.md", "champion.json", "modes_stats.json")
+    if os.path.exists(os.path.join(ICI, "reseau_info.json")):
+        sh("git", "add", "reseau_info.json")
     sh("git", "commit", "-q", "-m", f"Apprentissage : génération {gen} sur départs frais (championne {champ})")
     for essai_push in range(6):                          # main a pu bouger pendant le passage : on rebase et on réessaie
         if subprocess.run(["git", "push", "-q", "origin", "HEAD:main"], cwd=ICI).returncode == 0:
