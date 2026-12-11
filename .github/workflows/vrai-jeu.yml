@@ -42,6 +42,10 @@ jobs:
       - name: Jeu lancé sur la machine
         run: |
           cd moteur
+          # copie locale uniquement : la machine n'a pas de carte graphique, le jeu refuse le rendu logiciel → on l'autorise
+          F=src/client/render/gl/initGL.ts
+          sed -i 's/failIfMajorPerformanceCaveat: true/failIfMajorPerformanceCaveat: false/; s/if (SOFTWARE_RENDERER.test(renderer))/if (false \&\& SOFTWARE_RENDERER.test(renderer))/' $F
+          grep -c "failIfMajorPerformanceCaveat: false" $F && grep -c "if (false && SOFTWARE_RENDERER" $F
           (SKIP_BROWSER_OPEN=true npm run dev > ../jeu.log 2>&1 &)
           for i in $(seq 1 90); do curl -sf http://localhost:9000/ >/dev/null && break; sleep 5; done
           curl -sf http://localhost:9000/ >/dev/null && echo "jeu prêt" || { tail -50 ../jeu.log; exit 1; }

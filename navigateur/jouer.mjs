@@ -12,7 +12,7 @@ let script = readFileSync(new URL("./ofia.user.js", import.meta.url), "utf8")
 
 const navigateur = await chromium.launch({ headless: true, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist",
   "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows"] });
-const ctx = await navigateur.newContext({ viewport: { width: 1600, height: 900 } });
+const ctx = await navigateur.newContext({ viewport: { width: 1000, height: 600 } });
 // GM_xmlhttpRequest → requête faite par Node (comme Tampermonkey : pas de CORS)
 await ctx.exposeBinding("__ofiaReq", async (_s, d) => {
   try {
