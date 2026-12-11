@@ -95,12 +95,3 @@ jobs:
         if: always()
         env: { GH_TOKEN: "${{ github.token }}" }
         run: gh workflow run apprendre.yml -R "${{ github.repository }}" || true
-  alerte:
-    # alerte téléphone (ntfy) si des parties ou l'import ont échoué
-    needs: [partie, importer]
-    if: failure()
-    runs-on: ubuntu-latest
-    steps:
-      - env: { NTFY_SUJET: "${{ secrets.NTFY_SUJET }}" }
-        run: |
-          [ -n "$NTFY_SUJET" ] && curl -s -H "Content-Type: application/json" -d "{\"topic\":\"$NTFY_SUJET\",\"title\":\"Lot en échec : ${{ inputs.version }}\",\"message\":\"Voir ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\",\"priority\":3,\"tags\":[\"warning\"]}" https://ntfy.sh/ || true

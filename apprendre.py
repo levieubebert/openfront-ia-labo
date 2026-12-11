@@ -33,19 +33,6 @@ def sh(*cmd):
     return subprocess.run(cmd, cwd=ICI, capture_output=True, text=True, check=True).stdout.strip()
 
 
-def alerte(titre, texte, priorite=3, etiquettes=()):
-    """Alerte téléphone via ntfy.sh ; le canal est le secret NTFY_SUJET du dépôt (absent = pas d'alerte)."""
-    s_ = os.environ.get("NTFY_SUJET", "").strip()
-    if not s_:
-        return
-    try:
-        import urllib.request
-        corps = json.dumps({"topic": s_, "title": titre, "message": texte, "priority": priorite, "tags": list(etiquettes)}).encode()
-        urllib.request.urlopen(urllib.request.Request("https://ntfy.sh/", data=corps, headers={"Content-Type": "application/json"}), timeout=10)
-    except Exception as e:
-        print("alerte :", e)
-
-
 MOTEUR_COMMIT = "3f8378b25f8e7960e731496b0f7efeb4b2b14ef6"   # même build que lot.yml
 
 
@@ -432,8 +419,6 @@ def main():
         deuxieme = next((v for v, _ in classement if v != champ), None)
         if meilleur != champ and sm["v"] * sc["n"] - sc["v"] * sm["n"] >= MARGE * sc["n"]:
             journal.append(f"Nouvelle championne : {meilleur} ({sm['v']}/{sm['n']}) bat {champ} ({sc['v']}/{sc['n']}) sur les mêmes départs.")
-            if not o.essai:
-                alerte("Nouvelle championne", f"{meilleur} gagne {sm['v']}/{sm['n']} contre {sc['v']}/{sc['n']} pour {champ} sur les mêmes 50 parties nouvelles ({jeu}).", 4, ["trophy"])
             deuxieme = next((v for v, _ in classement if v != meilleur), None)
             champ, sc = meilleur, sm
         else:
@@ -473,8 +458,6 @@ def main():
     if nxt and cumul["n"] >= 100 and cumul["v"] / cumul["n"] >= 0.7 and bilan(c, nxt, "regression").get(champ, {"n": 0})["n"] < 45:
         lancer.append((reg_graines, nxt, champ, "essai-e3", "regression"))
         journal.append(f"{champ} gagne {cumul['v'] / cumul['n']:.0%} en {o.diff} : test en {nxt}.")
-        if not o.essai:
-            alerte(f"Passage au niveau {nxt}", f"{champ} gagne {cumul['v'] / cumul['n']:.0%} en {o.diff} : premiers tests en {nxt}.", 4, ["rocket"])
     # réglages : effet mesuré à départs égaux (écart avec la championne du même jeu de départs)
     complets = taux_apparies(c, o.diff)
 
@@ -594,7 +577,7 @@ def main():
     if res_g is not None:
         if res_g.get(champ):
             msg = f"La championne {champ} ne joue plus dans le moteur : {res_g[champ]}"
-            print(msg); alerte("Génération bloquée", msg, 5, ["rotating_light"])
+            print(msg)
             raise SystemExit("garde-fou : " + msg)
         casses = {v: e for v, e in res_g.items() if e}
         for v in casses:
@@ -604,8 +587,6 @@ def main():
                 except OSError: pass
         journal.append(f"Garde-fou : {len(res_g) - len(casses)}/{len(res_g)} versions jouent correctement dans le moteur" +
                        ("" if not casses else " ; écartées : " + "; ".join(f"{v} ({e})" for v, e in casses.items())))
-        if casses:
-            alerte("Versions écartées", "Le garde-fou a écarté " + ", ".join(casses) + " (erreur dans le moteur).", 4, ["warning"])
     jeu_n = f"frais-{gen:03d}"
     graines_n = [f"f{gen:03d}-{k:02d}" for k in range(1, 51)]
     lancer = [(graines_n, o.diff, x[1], x[2], jeu_n) if x[0] == "frais" else x for x in lancer]

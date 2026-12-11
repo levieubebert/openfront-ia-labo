@@ -29,7 +29,6 @@ jobs:
         if: steps.pause.outputs.p == '0'
         env:
           GH_TOKEN: ${{ github.token }}
-          NTFY_SUJET: ${{ secrets.NTFY_SUJET }}
           DIFF: ${{ inputs.diff || 'Medium' }}
           ENFANTS: ${{ inputs.enfants || '5' }}
         run: |
@@ -37,8 +36,3 @@ jobs:
           git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
           git fetch -q origin donnees && git worktree add -f -q donnees origin/donnees
           python apprendre.py --donnees donnees --diff "$DIFF" --enfants "$ENFANTS"
-      - name: Alerte si la boucle a échoué
-        if: failure()
-        env: { NTFY_SUJET: "${{ secrets.NTFY_SUJET }}" }
-        run: |
-          [ -n "$NTFY_SUJET" ] && curl -s -H "Content-Type: application/json" -d "{\"topic\":\"$NTFY_SUJET\",\"title\":\"Boucle d'apprentissage en échec\",\"message\":\"Voir ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\",\"priority\":4,\"tags\":[\"warning\"]}" https://ntfy.sh/ || true
