@@ -64,6 +64,11 @@ export interface Options {
 }
 
 export async function jouer(o: Options) {
+  // graine « base~mode@tick+durée » : simulation « et si » = la partie de la graine de base, rejouée à l'identique
+  // (le moteur est déterministe), sauf le mode imposé pendant la fenêtre
+  const [graineBase, fourche] = o.graine.split("~");
+  const fm = fourche ? /^(\w+)@(\d+)\+(\d+)$/.exec(fourche) : null;
+  if (fourche && !fm) throw new Error("fourche illisible : " + fourche);
   const version = chargerVersion(o.version);
   const params = C.bornerParams({ ...version.params, ...(o.params ?? {}) });
   const memoire = o.memoire ?? version.memoire ?? null; // figée pendant la partie
@@ -75,7 +80,7 @@ export async function jouer(o: Options) {
     infiniteGold: false, infiniteTroops: false, instantBuild: false, randomSpawn: false,
   } as GameConfig;
   const clientID = "SIMBOT01";
-  const gameID = ("G" + Math.abs(simpleHash(o.graine)).toString(36) + "0000000").slice(0, 9);
+  const gameID = ("G" + Math.abs(simpleHash(graineBase)).toString(36) + "0000000").slice(0, 9);
   const partieId = `sim:${o.version}:${o.diff}:${o.graine}:${Date.now().toString(36)}`;
   const gameStart = { gameID, lobbyCreatedAt: 0, config: gameConfig, players: [{ clientID, username: "Autopilot" }] } as GameStartInfo;
   const config = new EngineConfig(gameConfig, false);
@@ -89,10 +94,23 @@ export async function jouer(o: Options) {
   runner.init();
 
   // tirages de l'EXÉCUTION (choix des cases) : graine propre à la partie, séparés de ceux du cerveau
-  const rnd = new PseudoRandom(simpleHash(o.graine + "bot"));
+  const rnd = new PseudoRandom(simpleHash(graineBase + "bot"));
   let turn = 0, pending: any[] = [];
   const send = (intent: any) => pending.push({ ...intent, clientID });
-  const step = () => { runner.addTurn({ turnNumber: turn++, intents: pending } as any); pending = []; runner.executeNextTick(); };
+  // Mode rapide (défaut) : même exécution du jeu que GameRunner, sans le travail d'affichage (placement des noms
+  // de ~460 joueurs toutes les 30 ticks, emballage des mises à jour pour l'écran). Mêmes intentions, même ordre,
+  // même générateur aléatoire (celui de l'Executor du runner) : la partie est identique. OFIA_LENT=1 = ancien chemin.
+  const R: any = runner;
+  const rapide = process.env.OFIA_LENT !== "1";
+  const step = rapide
+    ? () => {
+        game.addExecution(...R.execManager.createExecs({ turnNumber: turn++, intents: pending }));
+        pending = [];
+        game.executeNextTick();
+        game.drainPackedTileUpdates(); game.drainPackedMotionPlans(); game.drainPackedPlayerUpdates();
+        game.drainPackedAttackUpdates(); game.drainNukeImpacts();
+      }
+    : () => { runner.addTurn({ turnNumber: turn++, intents: pending } as any); pending = []; runner.executeNextTick(); };
   const decisions: any[] = [];
   const t0 = Date.now();
   const W = game.width(), H = game.height();
@@ -170,7 +188,7 @@ export async function jouer(o: Options) {
       interceptions: q.type() !== PlayerType.Bot ? q.units(UnitType.SAMLauncher).filter((u) => !u.isUnderConstruction()).reduce((s, u) => s + u.level(), 0) : 0,
     }));
     return {
-      graine: o.graine, tick: game.ticks(), terres: L, terreLibreVoisine: libre,
+      graine: graineBase, tick: game.ticks(), terres: L, terreLibreVoisine: libre,
       moi: {
         id: me.id(), vivant: me.isAlive(), troupes: me.troops(), maxTroupes: game.config().maxTroops(me), tuiles: me.numTilesOwned(),
         or: Number(me.gold()), villes: me.unitCount(UnitType.City), ports: me.unitCount(UnitType.Port), usines: me.unitCount(UnitType.Factory),
@@ -411,6 +429,7 @@ export async function jouer(o: Options) {
 
   // ---------------- boucle : décision toutes les 10 ticks (1 s de jeu), fin officielle uniquement
   let etat = C.etatInitial();
+  if (fm) etat = { ...etat, forceMode: fm[1], forceDe: +fm[2], forceJusqua: +fm[2] + +fm[3] };
   let fin: any = null, prediteA: number | null = null;
   const hist: number[][] = [];
   const terminer = (f: any) => { fin = f; };

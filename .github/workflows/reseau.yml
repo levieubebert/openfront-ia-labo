@@ -1,0 +1,24 @@
+name: reseau
+# Entraîne le réseau P(victoire | situation, mode) sur toute la mémoire et affiche sa qualité (rien n'est modifié).
+# La boucle « apprendre » fait le même entraînement à chaque génération et l'utilise s'il est assez bon.
+on:
+  workflow_dispatch:
+    inputs:
+      diff: { description: "niveau (vide = tous)", default: "Medium" }
+      min_parties: { default: "150" }
+permissions: { contents: read }
+jobs:
+  entrainer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q numpy
+      - run: git fetch -q origin donnees && git worktree add -f -q donnees origin/donnees
+      - name: Entraînement
+        run: |
+          python reseau.py --donnees donnees ${{ inputs.diff && format('--diff {0}', inputs.diff) || '' }} --min-parties "${{ inputs.min_parties }}" --sortie reseau.json | tee resume.txt
+          { echo '```'; cat resume.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: reseau, path: reseau.json, if-no-files-found: ignore, retention-days: 30 }

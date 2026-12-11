@@ -434,6 +434,14 @@ def main():
     nb_h, profil = profil_humain(c, o.donnees)
     if profil:
         journal.append(f"Style de l'utilisateur ({nb_h} partie(s) assistée(s) gagnée(s)) : " + ", ".join(f"{k} {v:.0f}" for k, v in sorted(profil.items(), key=lambda kv: -kv[1])[:6]))
+    # réseau appris : P(victoire | situation, mode) ; remplace la table des modes dès qu'il prédit mieux que le hasard
+    R = None
+    try:
+        import reseau
+        R, txt_r, _ = reseau.apprendre(o.donnees, o.diff)
+        journal.append("Réseau appris : " + txt_r)
+    except Exception as e:                               # numpy absent, données illisibles... : la génération continue sans réseau
+        journal.append(f"Réseau appris : indisponible ({e.__class__.__name__}: {e})")
     zones = zones_depart(c, o.diff)
     if zones:
         pires = sorted(zones.items(), key=lambda kv: kv[1])[:3]; meilleures = sorted(zones.items(), key=lambda kv: -kv[1])[:3]
@@ -442,7 +450,16 @@ def main():
     for i in range(o.enfants):
         nom = f"g{gen:03d}{'abcdefghij'[i]}"
         croise = autre is not None and i % 2 == 1
-        if a_modes and i >= o.enfants - 2:
+        if R and a_modes and i >= o.enfants - 2:
+            # deux enfants pilotés par le réseau : l'un change de mode dès +3 points de probabilité, l'autre seulement à +8
+            base_n = champ if charger(champ)["params"].get("modeOn", 0) >= 0.5 else a_modes[0]
+            base = charger(base_n)
+            mem = json.loads(json.dumps(base.get("memoire") or {})); mem["reseau"] = R
+            marge = 0.03 if i == o.enfants - 2 else 0.08
+            p = dict(base["params"]); p["reseauOn"] = 1; p["reseauMarge"] = marge
+            chang = {"reseauOn": 1, "reseauMarge": marge}
+            desc = f"Génération {gen} : {base_n} + mode choisi par le réseau appris (marge {marge:.0%})"
+        elif a_modes and i >= o.enfants - 2:
             # deux enfants issus de la meilleure version à modes : l'un suit la table apprise, l'autre explore d'autres modes
             base = charger(a_modes[0])
             mem = json.loads(json.dumps(base.get("memoire") or {}))
@@ -487,6 +504,15 @@ def main():
     graines_n = [f"f{gen:03d}-{k:02d}" for k in range(1, 51)]
     lancer = [(graines_n, o.diff, x[1], x[2], jeu_n) if x[0] == "frais" else x for x in lancer]
     testees = [x[2] for x in lancer if x[4] == jeu_n]
+    # simulations « et si » : 10 départs de la génération rejoués par la championne avec chacun des 4 modes imposés
+    # pendant 3000 ticks à partir d'un moment tiré au sort (le reste de la partie est identique, le moteur est déterministe).
+    # Elles montrent au réseau ce qu'aurait donné un autre mode dans la même situation ; elles ne comptent pas dans le classement.
+    if charger(champ)["params"].get("modeOn", 0) >= 0.5:
+        fr = random.Random(f"fourches-{gen}")
+        gf = [f"{g}~{mo}@{fr.choice([4000, 8000, 12000, 16000, 20000, 26000])}+3000"
+              for g in graines_n[:10] for mo in ("expansion", "consolidation", "survie", "assaut")]
+        lancer.append((gf, o.diff, champ, "et-si", ""))
+        journal.append(f"Simulations « et si » : {len(gf)} parties de {champ} avec un mode imposé (apprentissage du réseau).")
     journal.append(f"Génération {gen} jouée sur 50 départs frais ({jeu_n}) : " + ", ".join(testees))
     hist = dict(etat.get("historique", {})); hist[jeu_n] = champ
     if not o.essai:

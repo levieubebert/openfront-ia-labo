@@ -145,6 +145,9 @@
     riposteDuree: P(3000, 300, 20000, "armes", "ticks pendant lesquels on poursuit la riposte (en épargnant l'or)"),
     // changement de stratégie en cours de partie (désactivé en v0/v1 : modeOn = 0)
     modeOn: P(0, 0, 1, "changement", "1 = changer de stratégie selon la situation (modes définis dans la mémoire de la version)"),
+    reseauOn: P(0, 0, 1, "changement", "1 = le mode est choisi par le réseau appris (probabilité de victoire de chaque mode, mémoire.reseau)"),
+    reseauMarge: P(0.03, 0, 0.3, "changement", "changer de mode seulement si le réseau donne au moins cet écart de probabilité de victoire"),
+    reseauSurvie: P(1, 0, 1, "changement", "1 = la règle « survie » (grosse pression, chute) reste prioritaire sur le réseau"),
     coalAtk: P(2, 1, 6, "changement", "coalition : au moins ce nombre de nations nous attaquent en même temps"),
     coalPression: P(0.3, 0, 2, "changement", "… ou troupes ennemies en route ≥ cette part des nôtres alors que nous sommes leader"),
     leaderCible: P(0.3, 0.05, 0.79, "changement", "part de la carte à partir de laquelle, leader, on se sait ciblé"),
@@ -244,7 +247,43 @@
   }
   const MODES = ["expansion", "consolidation", "survie", "assaut"];
 
-  function situation(obs, etat, p, choixModes) {
+  // ------------------------------------------------------------------ réseau appris : P(victoire | situation, mode)
+  // 30 mesures normalisées de la situation (même ordre partout : simulateur, navigateur, entraînement)
+  const CARAC = ["tick", "part", "troupes", "maxRel", "partLeader", "partRel", "rang", "nations", "voisinsN", "voisinsB",
+    "fortRel", "faibleRel", "allies", "pression", "attaquants", "envoyees", "chute", "or", "villes", "ports",
+    "sams", "silos", "postes", "cotier", "libre", "bombes", "silosEnnemis", "silosAllies", "niveauxVilles", "lancements"];
+  function caracteristiques(obs, pression, chute, nbAtk) {
+    const m = obs.moi, T = Math.max(1, obs.terres), tr = Math.max(1, m.troupes);
+    const nat = obs.joueurs.filter((q) => q.vivant && q.type !== "Bot");
+    const autres = nat.map((q) => q.tuiles);
+    const maxAutre = autres.length ? Math.max(...autres) : 0;
+    const vn = nat.filter((q) => q.voisin && !q.allie), vb = obs.joueurs.filter((q) => q.vivant && q.type === "Bot" && q.voisin);
+    const cap = (v, c) => Math.max(0, Math.min(c, v));
+    return [
+      obs.tick / 50000, m.tuiles / T, m.troupes / Math.max(1, m.maxTroupes),
+      cap(m.maxTroupes / Math.max(1, ...nat.map((q) => q.maxTroupes || 0)), 3),
+      maxAutre / T, cap(m.tuiles / Math.max(1, maxAutre), 5), (1 + autres.filter((t) => t > m.tuiles).length) / 10, nat.length / 60,
+      vn.length / 10, vb.length / 10,
+      vn.length ? cap(Math.max(...vn.map((q) => q.troupes)) / tr, 5) : 0, vn.length ? cap(Math.min(...vn.map((q) => q.troupes)) / tr, 5) : 0,
+      nat.filter((q) => q.allie).length / 10, cap(pression, 3), nbAtk / 5,
+      cap(m.attaquesEnvoyees.reduce((s, a) => s + a.troupes, 0) / tr, 3), chute,
+      Math.log10(1 + (m.or || 0)) / 8, (m.villes || 0) / 20, (m.ports || 0) / 10, (m.sams || 0) / 10, (m.silos || 0) / 5, (m.postes || 0) / 10,
+      m.cotier ? 1 : 0, cap((obs.terreLibreVoisine || 0) / 200, 1), cap((m.bombesRecues || 0) / 5, 1),
+      nat.filter((q) => !q.allie && (q.silos || 0) > 0).length / 10, nat.filter((q) => q.allie && (q.silos || 0) > 0).length / 10,
+      (m.niveauxVilles || 0) / 40, (m.lancementsPrets || 0) / 5,
+    ].map((v) => +(+v || 0).toFixed(4));
+  }
+  // réseau : x normalisé → tanh (couche cachée) → une sortie sigmoïde par mode = P(victoire si on joue ce mode)
+  function reseauProba(R, x) {
+    if (!R || !R.W1 || x.length !== R.moy.length) return null;
+    const z = x.map((v, i) => (v - R.moy[i]) / (R.ecart[i] || 1));
+    const h = R.W1.map((ligne, j) => Math.tanh(ligne.reduce((s, w, i) => s + w * z[i], R.b1[j])));
+    const out = {};
+    R.modes.forEach((mo, k) => { const a = R.W2[k].reduce((s, w, j) => s + w * h[j], R.b2[k]); out[mo] = 1 / (1 + Math.exp(-a)); });
+    return out;
+  }
+
+  function situation(obs, etat, p, choixModes, R) {
     const m = obs.moi, tk = obs.tick, part = m.tuiles / Math.max(1, obs.terres);
     const attaquants = new Set(m.attaquesRecues.filter((a) => a.de && obs.joueurs.some((q) => q.id === a.de && q.type !== "Bot")).map((a) => a.de));
     const pression = m.attaquesRecues.reduce((s, a) => s + a.troupes, 0) / Math.max(1, m.troupes);
@@ -263,8 +302,20 @@
     const appris = choixModes && choixModes[sig];
     const regle = voulu;
     if (appris && MODES.includes(appris)) voulu = appris;
+    const x = caracteristiques(obs, pression, chute, attaquants.size);
+    let probas = null;
+    if (p.reseauOn >= 0.5 && R) {
+      probas = reseauProba(R, x);
+      if (probas && !(p.reseauSurvie >= 0.5 && regle === "survie")) {
+        const cur = MODES.includes(etat.mode) ? etat.mode : "expansion";
+        const best = Object.keys(probas).reduce((a, b) => (probas[b] > probas[a] ? b : a));
+        voulu = best !== cur && probas[best] - (probas[cur] ?? 0) >= p.reseauMarge ? best : cur;
+      }
+    }
+    // simulations « et si » : mode imposé pendant une fenêtre (même partie rejouée, seule cette décision change)
+    if (etat.forceMode && tk >= etat.forceDe && tk < etat.forceJusqua) return { voulu: etat.forceMode, attaquants: [...attaquants], pression, chute, part, leader, sig, appris: false, regle, x, probas, force: true };
     const libre = voulu === "survie" || tk - etat.modeDepuis >= p.modeMin;
-    return { voulu: libre ? voulu : etat.mode, attaquants: [...attaquants], pression, chute, part, leader, sig, appris: !!appris, regle };
+    return { voulu: libre ? voulu : etat.mode, attaquants: [...attaquants], pression, chute, part, leader, sig, appris: !!appris, regle, x, probas };
   }
 
   // garde de troupes : aucune vague (attaques + débarquements du même tour) ne fait descendre l'armée sous gardeMin × max
@@ -295,7 +346,7 @@
     const changements = [];
     let sit = null;
     if (p.modeOn >= 0.5 && m.vivant) {
-      sit = situation(obs, etat, p, memoire && memoire.choixModes);
+      sit = situation(obs, etat, p, memoire && memoire.choixModes, memoire && memoire.reseau);
       if (sit.voulu !== etat.mode) {
         changements.push({ tick: tk, action: "changement_mode", raison: etat.mode + " → " + sit.voulu, contexte_cle: ctx,
           options: { attaquants: sit.attaquants.length, pression: +sit.pression.toFixed(2), chute: +sit.chute.toFixed(3), part: +sit.part.toFixed(3), leader: sit.leader,
@@ -304,7 +355,9 @@
       }
       if (tk - (etat.lastSuiviMode || -1e9) >= 300) {   // échantillon régulier (situation, mode) : matière de l'apprentissage du choix de mode
         etat.lastSuiviMode = tk;
-        changements.push({ tick: tk, action: "suivi_mode", raison: etat.mode, contexte_cle: ctx, options: { sig: sit.sig, mode: etat.mode, appris: sit.appris } });
+        changements.push({ tick: tk, action: "suivi_mode", raison: etat.mode, contexte_cle: ctx,
+          options: { sig: sit.sig, mode: etat.mode, appris: sit.appris, x: sit.x, ...(sit.force ? { force: 1 } : {}),
+            ...(sit.probas ? { p: Object.fromEntries(Object.entries(sit.probas).map(([k, v]) => [k, +v.toFixed(3)])) } : {}) } });
       }
       ctx += "|" + etat.mode;
       const modes = (memoire && memoire.modes) || {};
@@ -692,7 +745,7 @@
 
   const VERSION_CODE = "cerveau-2.2";
   const api = { VERSION_CODE, REGISTRE, PARAMS_DEFAUT, bornerParams, rng, hash32, contexteCle, choisirDepart,
-    etatInitial, decider, issueOfficielle, situation, evaluerDecisions, signatureSituation, MODES };
+    etatInitial, decider, issueOfficielle, situation, evaluerDecisions, signatureSituation, MODES, CARAC, caracteristiques, reseauProba };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else racine.OFIA_CERVEAU = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
