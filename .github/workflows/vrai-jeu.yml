@@ -1,0 +1,64 @@
+name: vrai-jeu
+# ESSAI : le vrai jeu OpenFront (même code que le site, commit figé) est construit et lancé SUR LA MACHINE GITHUB
+# (aucune connexion à openfront.io pour jouer) ; le bot y joue en solo dans Chrome sans écran, via le script Tampermonkey.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes: { description: "durée de l'essai", default: "60" }
+      diff: { default: "Medium" }
+      version: { description: "vide = championne", default: "" }
+env:
+  MOTEUR_COMMIT: 3f8378b25f8e7960e731496b0f7efeb4b2b14ef6
+jobs:
+  essai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - name: Jeu OpenFront (commit figé)
+        run: |
+          git init -q moteur && cd moteur
+          git remote add origin https://github.com/openfrontio/OpenFrontIO.git
+          git fetch -q --depth=1 origin "$MOTEUR_COMMIT" && git checkout -q FETCH_HEAD
+      - uses: actions/setup-node@v4
+        with: { node-version: "24", cache: "npm", cache-dependency-path: moteur/package-lock.json }
+      - run: npm install -g npm@12 --no-audit --no-fund
+      - run: cd moteur && npm ci --no-audit --no-fund
+      - name: Playwright (Chrome sans écran)
+        run: cd navigateur && npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1 && npx playwright install --with-deps chromium
+      - name: Mémoire (serveur du dépôt) réglée pour l'essai
+        env: { DIFF: "${{ inputs.diff }}", VERSION: "${{ inputs.version }}" }
+        run: |
+          [ -n "$VERSION" ] || VERSION=$(python3 -c "import json;print(json.load(open('champion.json'))['champion'])")
+          export OFIA_DONNEES=$PWD/donnees-essai; mkdir -p $OFIA_DONNEES
+          (python3 serveur.py > serveur.log 2>&1 &) ; sleep 5
+          python3 - <<PY
+          import sqlite3; c = sqlite3.connect("$OFIA_DONNEES/memoire.db")
+          for k, v in {"version_navigateur": "$VERSION", "difficulte_validation": "$DIFF", "enchainer": "1", "role_navigateur": "vrai-jeu-github", "pause": "0", "limite_minutes": "40"}.items():
+              c.execute("INSERT OR REPLACE INTO systeme (cle, valeur) VALUES (?, ?)", (k, v))
+          c.commit(); print("version", "$VERSION", "niveau", "$DIFF")
+          PY
+          curl -s http://127.0.0.1:8765/api/config-navigateur | head -c 200; echo
+      - name: Jeu lancé sur la machine
+        run: |
+          cd moteur
+          (SKIP_BROWSER_OPEN=true npm run dev > ../jeu.log 2>&1 &)
+          for i in $(seq 1 90); do curl -sf http://localhost:9000/ >/dev/null && break; sleep 5; done
+          curl -sf http://localhost:9000/ >/dev/null && echo "jeu prêt" || { tail -50 ../jeu.log; exit 1; }
+      - name: Le bot joue
+        env: { MINUTES: "${{ inputs.minutes }}" }
+        run: cd navigateur && node jouer.mjs
+      - name: Bilan
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import sqlite3, glob
+          for f in glob.glob("donnees-essai/memoire.db"):
+              c = sqlite3.connect(f)
+              for r in c.execute("SELECT version_cerveau, difficulte, issue, ticks, ROUND(duree_s/60,1), part_finale FROM parties WHERE env='navigateur' ORDER BY debut"):
+                  print(r)
+          PY
+          tail -30 jeu.log; tail -20 serveur.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: essai-vrai-jeu, path: "navigateur/res-navigateur\ndonnees-essai/memoire.db\njeu.log", retention-days: 7 }
