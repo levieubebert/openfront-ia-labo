@@ -4,11 +4,11 @@
  "parent": "g014b",
  "croise_avec": null,
  "cree": "2026-12-11T21:57:21.094300+00:00",
- "description": "g014b + frappe par saturation (idée de l'utilisateur) : intercepteurs prêts + 1 bombes A puis la H, silo empilé",
+ "description": "g014b + frappe par saturation (idée de l'utilisateur) : intercepteurs prêts + 1 bombes A puis la H (le silo s'empile seulement quand une frappe en a besoin)",
  "changements": {
   "frappeOn": 1,
   "frappeSature": 1,
-  "upgSilo": 0.5
+  "upgSilo": 0
  },
  "params": {
   "spawnYMin": 0.15,
@@ -78,7 +78,7 @@
   "trahisonOff": 1,
   "frappeOn": 1,
   "frappeSature": 1,
-  "upgSilo": 0.5
+  "upgSilo": 0
  },
  "memoire": {
   "modes": {
