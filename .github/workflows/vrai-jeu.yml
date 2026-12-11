@@ -4,7 +4,7 @@ name: vrai-jeu
 on:
   workflow_dispatch:
     inputs:
-      minutes: { description: "durée de l'essai", default: "60" }
+      minutes: { description: "durée (max 320)", default: "320" }
       diff: { default: "Medium" }
       version: { description: "vide = championne", default: "" }
 env:
@@ -34,7 +34,7 @@ jobs:
           (python3 serveur.py > serveur.log 2>&1 &) ; sleep 5
           python3 - <<PY
           import sqlite3; c = sqlite3.connect("$OFIA_DONNEES/memoire.db")
-          for k, v in {"version_navigateur": "$VERSION", "difficulte_validation": "$DIFF", "enchainer": "1", "role_navigateur": "vrai-jeu-github", "pause": "0", "limite_minutes": "40"}.items():
+          for k, v in {"version_navigateur": "$VERSION", "difficulte_validation": "$DIFF", "enchainer": "1", "role_navigateur": "vrai-jeu-github", "pause": "0", "limite_minutes": "150"}.items():
               c.execute("INSERT OR REPLACE INTO systeme (cle, valeur) VALUES (?, ?)", (k, v))
           c.commit(); print("version", "$VERSION", "niveau", "$DIFF")
           PY

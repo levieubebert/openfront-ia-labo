@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         IA OpenFront (solo) — cerveau unique
 // @namespace    ofia-local
-// @version      2.0.1796998140
+// @version      2.0.1797007003
 // @description  Même cerveau que le simulateur ; mémoire sur le serveur local 127.0.0.1:8765. Solo uniquement.
 // @match        https://openfront.io/*
 // @match        https://www.openfront.io/*
@@ -13,7 +13,7 @@
 // @updateURL    http://127.0.0.1:8765/ofia.user.js
 // @downloadURL  http://127.0.0.1:8765/ofia.user.js
 // ==/UserScript==
-// Empreinte du cerveau (sha256 de cerveau.js) : fd66eef3c1a0
+// Empreinte du cerveau (sha256 de cerveau.js) : 0829928ac135
 /*
  * CERVEAU UNIQUE de l'IA OpenFront (solo).
  * Exactement le même fichier dans le simulateur (Node) et dans le navigateur (Tampermonkey).
@@ -145,6 +145,10 @@
     colonRatio: P(0.6, 0.1, 2, "colonie", "on ne vise que des nations dont les troupes ≤ ce ratio × nos troupes disponibles"),
     gardeMin: P(0, 0, 0.6, "attaque", "part minimale des troupes max gardée à la maison, toutes attaques confondues (0 = pas de garde)"),
     trahisonOff: P(0, 0, 1, "diplomatie", "1 = ne jamais rompre une alliance (les nations attaquent les traîtres)"),
+    fuyardFacteur: P(6, 2, 8, "diplomatie", "le leader adverse « s'échappe » quand ses terres ≥ ce facteur × la médiane des 10 suivants (moteur : Moyen 6, Difficile 4, Impossible 3)"),
+    allierForts: P(0, 0, 1, "diplomatie", "1 = demander l'alliance aux voisins nettement plus faibles (sauf notre cible) : les nations acceptent quand on les menace (moteur)"),
+    allierRatio: P(1.6, 1, 4, "diplomatie", "… quand nos troupes ≥ les leurs × ce facteur (moteur : Moyen 2,5, Difficile/Impossible 1,5)"),
+    allierMax: P(0.24, 0.05, 0.6, "diplomatie", "… sans dépasser cette part des nations en alliés (moteur : refus au-delà de 25 % en Impossible, 50 % en Difficile)"),
     couronneOn: P(0, 0, 1, "diplomatie", "1 = attaquer le leader adverse qui s'échappe avec ≥ 12 % de ses troupes, pour que les nations s'y joignent"),
     // épargne : sans elle, l'or part en petites dépenses et on n'a jamais de quoi poser un SAM ou un silo
     epargneOn: P(0, 0, 1, "defense", "1 = mettre l'or de côté pour les SAM / le silo avant toute autre dépense"),
@@ -417,7 +421,7 @@
     const classes = [{ id: m.id, tuiles: m.tuiles, moi: true }, ...obs.joueurs.filter((q) => q.vivant && q.type !== "Bot")].sort((a, b) => b.tuiles - a.tuiles);
     const champ10 = classes.slice(1, 11), med = champ10.length ? champ10[Math.ceil(champ10.length / 2) - 1].tuiles : 0;
     const onMene = p.meneurDiplo >= 0.5 && classes[0] && classes[0].moi && med > 0 && m.tuiles >= med * p.meneurFacteur;
-    const fuyard = classes[0] && !classes[0].moi && med > 0 && classes[0].tuiles >= med * 6 ? joueurs.get(classes[0].id) : null;
+    const fuyard = classes[0] && !classes[0].moi && med > 0 && classes[0].tuiles >= med * p.fuyardFacteur ? joueurs.get(classes[0].id) : null;
     const pasDeTrahison = p.trahisonOff >= 0.5 || onMene;
     if (onMene && tk - (etat.lastMeneur || -1e9) >= 300) {
       etat.lastMeneur = tk;
@@ -444,6 +448,21 @@
       etat.lastAsk = tk;
       for (const q of voisins) if (q.type !== "Bot" && !q.allie && q.troupes > m.troupes * p.askAbove && q.peutDemanderAlliance) {
         actions.push({ type: "allianceDemander", joueur: q.id }); note("alliance_demander", "voisin plus fort", { cible: q.id });
+      }
+    }
+    // alliances « par la peur » : une nation accepte un voisin qui la menace ; on garde le plus faible comme cible
+    if (p.allierForts >= 0.5 && !onMene && tk - (etat.lastFort || -1e9) >= p.askEvery) {
+      etat.lastFort = tk;
+      const nations = obs.joueurs.filter((q) => q.vivant && q.type !== "Bot");
+      let allies = nations.filter((q) => q.allie).length;
+      const plafond = Math.floor(nations.length * p.allierMax);
+      const ennemis = voisins.filter((q) => q.type !== "Bot" && !q.allie).sort((a, b) => a.troupes - b.troupes);
+      for (const q of ennemis.slice(1)) {
+        if (allies >= plafond) break;
+        if (q.peutDemanderAlliance && m.troupes >= q.troupes * p.allierRatio) {
+          actions.push({ type: "allianceDemander", joueur: q.id }); allies++;
+          note("alliance_force", "voisin menacé par nous × " + p.allierRatio + " : il accepte, un front de moins", { cible: q.id });
+        }
       }
     }
     if (tk - etat.lastLeader >= p.leaderEvery) {
@@ -788,7 +807,7 @@
   "use strict";
   const C = OFIA_CERVEAU;
   const SERVEUR = "http://127.0.0.1:8765";
-  const EMPREINTE = "fd66eef3c1a0"; // remplacée par le serveur (sha256 de cerveau.js)
+  const EMPREINTE = "0829928ac135"; // remplacée par le serveur (sha256 de cerveau.js)
   if (window.__ofia) window.__ofia.arreter();
 
   // ------------------------------------------------------------------ jeu actif même onglet caché
@@ -1341,7 +1360,7 @@
       log(`📝 ${P.decisions.length} décisions notées (${P.nHumain || 0} de toi) → ${e.ok ? "mémoire, mise en commun GitHub lancée" : "ÉCHEC " + (e.erreur || e.statut)}`);
     } catch (err) { log("notation impossible : " + err.message); }
     etat("Partie terminée : " + issue);
-    if (config.enchainer && !config.pause) setTimeout(() => { location.href = "https://openfront.io/"; }, 4000);
+    if (config.enchainer && !config.pause) setTimeout(() => { location.href = location.origin + "/"; }, 4000);
   }
 
   // ------------------------------------------------------------------ lancement d'une partie solo (World 4000, réglages par défaut)
@@ -1618,6 +1637,28 @@
       if (c.donnees.commande === "lancer_solo" && !(ctx && ctx.game && trouverCtx())) lancerSolo();
     }, 3000);
     if (config.enchainer && !config.pause && location.pathname === "/" && !trouverCtx()) setTimeout(lancerSolo, 3000);
+    // chien de garde (seulement en mode « enchaîner », et jamais si tu joues aussi) :
+    //  · sur l'accueil sans partie depuis 2 min → relance le solo (clic raté, fenêtre fermée…)
+    //  · partie dont le temps ne bouge plus depuis 3 min (onglet gelé, partie qui ne démarre pas) → partie close, retour à l'accueil
+    let vu = { tick: -1, t: Date.now() }, accueilDepuis = Date.now();
+    setInterval(async () => {
+      if (!config.enchainer || config.pause) { vu.t = Date.now(); accueilDepuis = Date.now(); return; }
+      const nc = trouverCtx();
+      if (!nc) {
+        if (location.pathname === "/" && Date.now() - accueilDepuis > 120000) { accueilDepuis = Date.now(); log("🐕 aucune partie depuis 2 min : relance du solo"); lancerSolo(); }
+        return;
+      }
+      accueilDepuis = Date.now();
+      if (P && P.nHumain) { vu.t = Date.now(); return; }
+      let tk = -1; try { tk = nc.game.ticks(); } catch (e) {}
+      if (tk !== vu.tick) { vu = { tick: tk, t: Date.now() }; return; }
+      if (Date.now() - vu.t > 180000) {
+        log("🐕 partie figée depuis 3 min (tick " + tk + ") : fermeture et nouvelle partie");
+        if (P && !P.fini) await terminer({ interruption: "figée", note: "le temps du jeu ne bougeait plus depuis 3 min" });
+        setTimeout(() => { location.href = location.origin + "/"; }, 3000);
+        vu.t = Date.now();
+      }
+    }, 20000);
   }
   window.__ofia = { arreter: () => { clearInterval(minuterie); horlogeFond && horlogeFond.terminate(); panneau && panneau.remove(); }, testerLiaison, lancerSolo, etat: () => ({ P, config }) };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", demarrer); else demarrer();
