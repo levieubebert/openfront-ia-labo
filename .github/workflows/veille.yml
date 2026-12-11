@@ -1,0 +1,34 @@
+name: veille
+# Chien de garde 100 % GitHub (ne dépend pas du PC) : toutes les 10 min, si aucun lot / import / apprentissage
+# ne tourne ni n'attend depuis 20 min, relance la boucle d'apprentissage. Au bout de 5 h 30, se relance elle-même.
+on:
+  schedule:
+    - cron: "7 */3 * * *"          # filet de sécurité si la chaîne de relance s'est rompue
+  workflow_dispatch:
+concurrency: { group: veille, cancel-in-progress: false }
+permissions:
+  actions: write
+jobs:
+  veille:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env: { GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}" }
+    steps:
+      - name: Surveiller la boucle
+        run: |
+          fin=$(( $(date +%s) + 330*60 ))
+          while [ $(date +%s) -lt $fin ]; do
+            runs=$(gh run list -R "$R" -L 40 --json workflowName,status,createdAt)
+            actifs=$(echo "$runs" | jq '[.[] | select(.workflowName=="lot" or .workflowName=="importer" or .workflowName=="apprendre") | select(.status!="completed")] | length')
+            dernier=$(echo "$runs" | jq -r '[.[] | select(.workflowName=="lot" or .workflowName=="importer" or .workflowName=="apprendre") | .createdAt] | max // ""')
+            lim=$(date -u -d "-20 min" +%Y-%m-%dT%H:%M:%SZ)
+            if [ "$actifs" = "0" ] && [[ "$dernier" < "$lim" ]]; then
+              echo "$(date -u +%T) boucle calée depuis $dernier : relance"; gh workflow run apprendre.yml -R "$R" || true
+            else
+              echo "$(date -u +%T) ok ($actifs en cours/attente, dernier $dernier)"
+            fi
+            sleep 600
+          done
+      - name: Se relancer
+        if: always()
+        run: gh workflow run veille.yml -R "$R" || true

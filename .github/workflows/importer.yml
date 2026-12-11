@@ -7,7 +7,7 @@ on:
       run_id: { description: "numéro du lot (run) à importer", required: true }
 permissions:
   contents: write
-  actions: read
+  actions: write
 jobs:
   importer:
     runs-on: ubuntu-latest
@@ -29,3 +29,7 @@ jobs:
             cd .. && git worktree remove -f donnees; sleep $((essai * 15))
           done
           exit 1
+      - name: Relancer la boucle d'apprentissage
+        if: always()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh workflow run apprendre.yml -R "${{ github.repository }}" || true
