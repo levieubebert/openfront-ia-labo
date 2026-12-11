@@ -372,7 +372,7 @@ export async function jouer(o: Options) {
         // le moteur : TOUT SAM d'un joueur non allié intercepte nos bombes (la cible, ses alliés, les autres) ; ceux de nos alliés jamais
         const samsHostiles = samsQuiTirent();
         const couvertureDe = (_pl: any, tile: number) => { const x = game.x(tile), y = game.y(tile);
-          return samsHostiles.filter((m) => (m.x - x) * (m.x - x) + (m.y - y) * (m.y - y) <= m.r * m.r).length; };
+          return samsHostiles.filter((m) => (m.x - x) * (m.x - x) + (m.y - y) * (m.y - y) <= m.r * m.r).reduce((s, m) => s + m.prets, 0); };   // intercepteurs PRÊTS
         if (frappeEnCours) {
           if (tk - frappeEnCours.t0 > 300) { frappeEnCours = null; break; }
           if (couvertureDe(game.player(a.cible), frappeEnCours.tile) === 0 && a.pret > 0 && a.budget >= cH && me.canBuild(UnitType.HydrogenBomb, frappeEnCours.tile) !== false) {
@@ -392,7 +392,11 @@ export async function jouer(o: Options) {
         const libre = cibles.find((c) => c.n === 0), fort = cibles[0];
         const tirer = (u: UnitType, t: number) => { if (me.canBuild(u, t) !== false) send({ type: "build_unit", unit: u, tile: t }); };
         const kSam = fort.n + fort.couv.length;
-        if (fort.n > 0 && a.pret >= kSam && a.budget >= kSam * cA + cH) {
+        if (a.sature && fort.n > 0 && a.pret >= fort.n + 2 && a.budget >= (fort.n + 1) * cA + cH) {
+          // saturation : (intercepteurs prêts + 1) bombes A sur la cible — chaque SAM tire sur une bombe A et recharge 9 s —, puis la H
+          for (let i = 0; i <= fort.n; i++) tirer(UnitType.AtomBomb, fort.t);
+          frappeEnCours = { tile: fort.t, t0: tk };
+        } else if (fort.n > 0 && a.pret >= kSam && a.budget >= kSam * cA + cH) {
           for (const m of fort.couv) for (let i = 0; i <= m.prets; i++) tirer(UnitType.AtomBomb, m.t);
           frappeEnCours = { tile: fort.t, t0: tk };
         } else if (libre && a.budget >= cA) tirer(a.budget >= cH ? UnitType.HydrogenBomb : UnitType.AtomBomb, libre.t);

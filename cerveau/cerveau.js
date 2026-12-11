@@ -83,6 +83,7 @@
     nukeShare: P(0.2, 0.05, 0.8, "armes", "… à partir de cette part de la carte chez le leader"),
     nukeEvery: P(50, 10, 1000, "armes", "ticks entre deux examens des bombes"),
     nukeMinCities: P(3, 0, 20, "armes", "villes minimum avant un silo"),
+    frappeSature: P(0, 0, 1, "armes", "1 = frappe par saturation : (intercepteurs prêts + 1) bombes A sur la cible, puis la H pendant que les SAM rechargent (au lieu de détruire chaque SAM)"),
     frappeOn: P(0, 0, 1, "armes", "1 = frappes qui contournent les SAM : ville non protégée, sinon assez de bombes d'un coup pour saturer"),
     // intercepteurs (SAM) — idée de l'utilisateur, désactivés en v0 (samOn = 0)
     samOn: P(0, 0, 1, "defense", "1 = construire des lance-missiles SAM (intercepteurs)"),
@@ -618,7 +619,7 @@
           if (p.frappeOn >= 0.5) {
             // l'adaptateur voit la carte : il choisit la ville la moins protégée et n'envoie que si la salve passe
             if (lead.villes > 0 && (m.lancementsPrets || 0) > 0 && m.or >= obs.couts.AtomBomb)
-              { actions.push({ type: "frappe", cible: lead.id, budget: m.or * (1 - p.riposteGarde), pret: m.lancementsPrets || 0 }); note("frappe", "leader dépasse " + p.nukeShare + " : frappe qui contourne ses SAM", { cible: lead.id }); }
+              { actions.push({ type: "frappe", cible: lead.id, budget: m.or * (1 - p.riposteGarde), pret: m.lancementsPrets || 0, sature: p.frappeSature >= 0.5 }); note("frappe", "leader dépasse " + p.nukeShare + " : frappe qui contourne ses SAM", { cible: lead.id }); }
           } else if (bombe && lead.villes > 0) { actions.push({ type: "bombe", unite: bombe, cible: lead.id, choix: R() }); note("bombe", "leader dépasse " + p.nukeShare, { cible: lead.id, bombe }); }
         }
       }
