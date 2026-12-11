@@ -19,6 +19,9 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -q numpy lightgbm optuna          # entraînement du réseau (reseau.py)
+      - uses: actions/setup-node@v4          # garde-fou : les nouvelles versions jouent 1500 ticks avant le lancement
+        with: { node-version: "24" }
+      - run: npm install -g npm@12 --no-audit --no-fund
       - name: Pause ?
         id: pause
         run: test -f PAUSE && echo "p=1" >> "$GITHUB_OUTPUT" || echo "p=0" >> "$GITHUB_OUTPUT"
@@ -26,6 +29,7 @@ jobs:
         if: steps.pause.outputs.p == '0'
         env:
           GH_TOKEN: ${{ github.token }}
+          NTFY_SUJET: ${{ secrets.NTFY_SUJET }}
           DIFF: ${{ inputs.diff || 'Medium' }}
           ENFANTS: ${{ inputs.enfants || '5' }}
         run: |
@@ -33,3 +37,8 @@ jobs:
           git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
           git fetch -q origin donnees && git worktree add -f -q donnees origin/donnees
           python apprendre.py --donnees donnees --diff "$DIFF" --enfants "$ENFANTS"
+      - name: Alerte si la boucle a échoué
+        if: failure()
+        env: { NTFY_SUJET: "${{ secrets.NTFY_SUJET }}" }
+        run: |
+          [ -n "$NTFY_SUJET" ] && curl -s -H "Content-Type: application/json" -d "{\"topic\":\"$NTFY_SUJET\",\"title\":\"Boucle d'apprentissage en échec\",\"message\":\"Voir ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\",\"priority\":4,\"tags\":[\"warning\"]}" https://ntfy.sh/ || true

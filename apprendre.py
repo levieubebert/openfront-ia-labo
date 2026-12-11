@@ -33,6 +33,70 @@ def sh(*cmd):
     return subprocess.run(cmd, cwd=ICI, capture_output=True, text=True, check=True).stdout.strip()
 
 
+def alerte(titre, texte, priorite=3, etiquettes=()):
+    """Alerte téléphone via ntfy.sh ; le canal est le secret NTFY_SUJET du dépôt (absent = pas d'alerte)."""
+    s_ = os.environ.get("NTFY_SUJET", "").strip()
+    if not s_:
+        return
+    try:
+        import urllib.request
+        corps = json.dumps({"topic": s_, "title": titre, "message": texte, "priority": priorite, "tags": list(etiquettes)}).encode()
+        urllib.request.urlopen(urllib.request.Request("https://ntfy.sh/", data=corps, headers={"Content-Type": "application/json"}), timeout=10)
+    except Exception as e:
+        print("alerte :", e)
+
+
+MOTEUR_COMMIT = "3f8378b25f8e7960e731496b0f7efeb4b2b14ef6"   # même build que lot.yml
+
+
+def garde_fou(noms, essai=False):
+    """Avant de lancer ~650 parties : chaque version joue 1500 ticks dans le vrai moteur.
+    → {version: None si elle marche, sinon le message d'erreur}."""
+    import tempfile
+    rep_m = os.path.join(tempfile.gettempdir(), "moteur-garde-fou")
+    if not os.path.exists(os.path.join(rep_m, "node_modules")):
+        os.makedirs(rep_m, exist_ok=True)
+        g = lambda *a: subprocess.run(["git", "-C", rep_m, *a], capture_output=True, text=True, timeout=600, check=True)
+        if not os.path.exists(os.path.join(rep_m, ".git")):
+            g("init", "-q"); g("remote", "add", "origin", "https://github.com/openfrontio/OpenFrontIO.git")
+        g("fetch", "-q", "--depth=1", "origin", MOTEUR_COMMIT); g("checkout", "-q", "FETCH_HEAD")
+        subprocess.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=rep_m, capture_output=True, text=True, timeout=900, check=True)
+    import shutil
+    os.makedirs(os.path.join(rep_m, "tests", "sim", "ofia"), exist_ok=True)
+    shutil.copy(os.path.join(ICI, "sim", "Partie.ts"), os.path.join(rep_m, "tests", "sim", "ofia", "Partie.ts"))
+    sysd = os.path.join(rep_m, "ofia")
+    shutil.rmtree(sysd, ignore_errors=True)
+    shutil.copytree(os.path.join(ICI, "cerveau"), os.path.join(sysd, "cerveau"))
+    shutil.copytree(os.path.join(ICI, "versions"), os.path.join(sysd, "versions"))
+    env = dict(os.environ, OFIA_SYSTEME=sysd)
+    res = {}
+    for i0 in range(0, len(noms), 3):                    # 3 à la fois (16 Go de mémoire sur la machine GitHub)
+        res.update(_garde_paquet(noms[i0:i0 + 3], rep_m, env))
+    return res
+
+
+def _garde_paquet(noms, rep_m, env):
+    procs = {}
+    for v in noms:
+        sortie = os.path.join(rep_m, f"garde-{v}.json")
+        procs[v] = (subprocess.Popen(["node", "--max-old-space-size=3000", "--import", "tsx", "tests/sim/ofia/Partie.ts", "--graine", "garde-fou",
+                                      "--diff", "Medium", "--version", v, "--limite-ticks", "1500", "--stagnation", "0", "--role", "garde-fou",
+                                      "--sortie", sortie], cwd=rep_m, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True), sortie)
+    res = {}
+    for v, (p, sortie) in procs.items():
+        try:
+            _, err = p.communicate(timeout=900)
+        except subprocess.TimeoutExpired:
+            p.kill(); res[v] = "trop long (plus de 15 min pour 1500 ticks)"; continue
+        try:
+            r = json.load(open(sortie, encoding="utf8"))
+            e = (r["partie"].get("detail_fin") or {}).get("erreur")
+            res[v] = e[:300] if e else (None if len(r.get("decisions", [])) > 5 else "le cerveau n'a presque rien décidé")
+        except (OSError, ValueError, KeyError):
+            res[v] = ((err or "").strip().splitlines() or ["échec sans message"])[-1][:300]
+    return res
+
+
 def registre():
     js = "const C=require('./cerveau/cerveau.js');console.log(JSON.stringify({r:C.REGISTRE,d:C.PARAMS_DEFAUT}))"
     return json.loads(sh("node", "-e", js))
@@ -368,6 +432,8 @@ def main():
         deuxieme = next((v for v, _ in classement if v != champ), None)
         if meilleur != champ and sm["v"] * sc["n"] - sc["v"] * sm["n"] >= MARGE * sc["n"]:
             journal.append(f"Nouvelle championne : {meilleur} ({sm['v']}/{sm['n']}) bat {champ} ({sc['v']}/{sc['n']}) sur les mêmes départs.")
+            if not o.essai:
+                alerte("Nouvelle championne", f"{meilleur} gagne {sm['v']}/{sm['n']} contre {sc['v']}/{sc['n']} pour {champ} sur les mêmes 50 parties nouvelles ({jeu}).", 4, ["trophy"])
             deuxieme = next((v for v, _ in classement if v != meilleur), None)
             champ, sc = meilleur, sm
         else:
@@ -407,6 +473,8 @@ def main():
     if nxt and cumul["n"] >= 100 and cumul["v"] / cumul["n"] >= 0.7 and bilan(c, nxt, "regression").get(champ, {"n": 0})["n"] < 45:
         lancer.append((reg_graines, nxt, champ, "essai-e3", "regression"))
         journal.append(f"{champ} gagne {cumul['v'] / cumul['n']:.0%} en {o.diff} : test en {nxt}.")
+        if not o.essai:
+            alerte(f"Passage au niveau {nxt}", f"{champ} gagne {cumul['v'] / cumul['n']:.0%} en {o.diff} : premiers tests en {nxt}.", 4, ["rocket"])
     # réglages : effet mesuré à départs égaux (écart avec la championne du même jeu de départs)
     complets = taux_apparies(c, o.diff)
 
@@ -516,6 +584,28 @@ def main():
                       open(os.path.join(ICI, "versions", nom + ".json"), "w", encoding="utf8"), ensure_ascii=False, indent=1)
         lancer.append(("frais", nom, "apprentissage"))
         journal.append(f"- {nom} : {desc}")
+    # ---- garde-fou : la championne et chaque nouvelle version jouent 1500 ticks dans le vrai moteur avant le lancement
+    a_verifier = [champ] + ([x[1] for x in lancer if x[0] == "frais" and x[1] != champ] if not o.essai else [])
+    try:
+        res_g = garde_fou(a_verifier, o.essai)
+    except Exception as e:
+        res_g = None
+        journal.append(f"Garde-fou : moteur indisponible ({e.__class__.__name__}) — génération lancée sans vérification")
+    if res_g is not None:
+        if res_g.get(champ):
+            msg = f"La championne {champ} ne joue plus dans le moteur : {res_g[champ]}"
+            print(msg); alerte("Génération bloquée", msg, 5, ["rotating_light"])
+            raise SystemExit("garde-fou : " + msg)
+        casses = {v: e for v, e in res_g.items() if e}
+        for v in casses:
+            lancer = [x for x in lancer if not (x[0] == "frais" and x[1] == v)]
+            if not o.essai:
+                try: os.remove(os.path.join(ICI, "versions", v + ".json"))
+                except OSError: pass
+        journal.append(f"Garde-fou : {len(res_g) - len(casses)}/{len(res_g)} versions jouent correctement dans le moteur" +
+                       ("" if not casses else " ; écartées : " + "; ".join(f"{v} ({e})" for v, e in casses.items())))
+        if casses:
+            alerte("Versions écartées", "Le garde-fou a écarté " + ", ".join(casses) + " (erreur dans le moteur).", 4, ["warning"])
     jeu_n = f"frais-{gen:03d}"
     graines_n = [f"f{gen:03d}-{k:02d}" for k in range(1, 51)]
     lancer = [(graines_n, o.diff, x[1], x[2], jeu_n) if x[0] == "frais" else x for x in lancer]

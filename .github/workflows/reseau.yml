@@ -17,6 +17,9 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -q numpy lightgbm optuna
+      - uses: actions/setup-node@v4
+        with: { node-version: "24" }
+      - run: npm install -g npm@12 --no-audit --no-fund
       - run: git fetch -q origin donnees && git worktree add -f -q donnees origin/donnees
       - name: Entraînement
         run: |
