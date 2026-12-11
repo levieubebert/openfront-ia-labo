@@ -158,3 +158,22 @@ Zones de départ : 15 zones mesurées ; meilleures 4:1 +18%, 4:2 +11%, 5:2 +9% ;
 Génération 10 jouée sur 50 départs frais (frais-010) : g009c, g010a, g010b, g010c, g010d, g010e
 Décisions les plus sûres : debarquement [milieu|p3|r1|calme|voisins_ok|expansion] 100% (4 parties); debarquement [milieu|p2|r1|calme|voisins_ok|expansion] 93% (6 parties); alliance_demander [debut|p0|r1|calme|voisin_fort|expansion] 93% (6 parties); attaque_nation [milieu|p2|r1|calme|voisins_ok|expansion] 92% (6 parties); attaque_nation [milieu|p3|r1|calme|voisins_ok|expansion] 97% (4 parties)
 Décisions à éviter : paix_attaquant [milieu|p1|r4|menace|voisins_ok|survie] 0% (2 parties); rompre_enferme [milieu|p1|r4|calme|voisins_ok|expansion] 0% (2 parties); ameliorer [milieu|p0|r4|menace|voisin_fort|survie] 0% (2 parties); alliance_demander [fin|p2|r2|menace|voisin_fort|survie] 0% (2 parties); alliance_demander [fin|p2|r2|menace|voisin_fort|expansion] 0% (2 parties)
+
+## 2026-12-11 09:19 UTC · Medium
+Départs frais frais-010 : g010c 30/50, g010a 29/50, g010e 25/50, g009c 24/50, g010d 17/50, g010b 16/50
+Nouvelle championne : g010c (30/50) bat g009c (24/50) sur les mêmes départs.
+Force réelle de g010c : 30/50 victoires sur départs frais (60%).
+Candidates ajoutées à la main : v16a, v16b, v16c, v16d, v16e
+Choix du mode : 134 situations observées, 21 avec un mode nettement meilleur (a0P0c0t0N→consolidation, a2P0c0t0N→assaut, a2P1c0t0N→consolidation, a0P0c0t1N→consolidation, a0P0c0t1L→expansion, a1P0c0t1L→expansion)
+Recherche guidée (réglage → sens, gain moyen observé) : guerreMinCommerce ↑ +3%, upgPart ↓ +3%, extendEvery ↑ +3%, bigFoeKeep ↓ +3%, keepLate ↓ +2%, defPosts ↓ +2%
+Navigateur (vrai jeu) : g009c assistée 1/1, v11a assistée 1/1, v8a assistée 1/2, v7a assistée 0/1,  seule 0/2
+Style de l'utilisateur (4 partie(s) assistée(s) gagnée(s)) : construire_Warship 21, debarquement 18, attaque_nation 4, attaque_libre 1, warship 1, construire_Port 0
+Zones de départ : 15 zones mesurées ; meilleures 4:1 +17%, 4:2 +13%, 5:2 +8% ; pires 7:0 -22%, 6:1 -20%, 6:0 -18%
+- g011a : Génération 11 : g010c + mutation de counterStronger, expiryKeep, modes.survie.gardeMin, modes.survie.ports, samOn
+- g011b : Génération 11 : g010c × g010a + mutation de assautPart, defendRatio, finirPart, guerreNavires, guerreOn, modes.consolidation, modes.consolidation.siloVilles, trahisonOff + imitation de l'utilisateur (4 victoire(s) : guerreOn=1, guerreNavires=5, guerreMinCommerce=1, boatEvery=137, boatFrac=0.294)
+- g011c : Génération 11 : g010c + recherche guidée : guerreMinCommerce=3.85, upgPart=0.272, extendEvery=167
+- g011d : Génération 11 : g010c + choix du mode, table apprise (21 situations)
+- g011e : Génération 11 : g010c + choix du mode, exploration : a0P0c0t3L→assaut, a1P0c0t2L→assaut
+Génération 11 jouée sur 50 départs frais (frais-011) : g010c, v16a, v16b, v16c, v16d, v16e, g011a, g011b, g011c, g011d, g011e
+Décisions les plus sûres : debarquement [milieu|p3|r1|calme|voisins_ok|expansion] 100% (5 parties); debarquement [milieu|p2|r1|calme|voisins_ok|expansion] 94% (8 parties); attaque_nation [milieu|p2|r1|calme|voisins_ok|expansion] 94% (8 parties); attaque_nation [milieu|p3|r1|calme|voisins_ok|expansion] 98% (5 parties); ameliorer [milieu|p2|r1|calme|voisins_ok|expansion] 94% (7 parties)
+Décisions à éviter : paix_attaquant [milieu|p1|r4|menace|voisins_ok|survie] 0% (2 parties); rompre_enferme [milieu|p1|r4|calme|voisins_ok|expansion] 0% (2 parties); ameliorer [milieu|p0|r4|menace|voisin_fort|survie] 0% (2 parties); alliance_demander [fin|p2|r2|menace|voisin_fort|survie] 0% (2 parties); alliance_demander [fin|p2|r2|menace|voisin_fort|expansion] 0% (2 parties)
