@@ -219,3 +219,25 @@ Simulations « et si » : 100 parties de g010c avec un mode imposé (apprentissa
 Génération 13 jouée sur 50 départs frais (frais-013) : g010c, h01a, h01b, h01c, g013a, g013b, g013c, g013d, g013e
 Décisions les plus sûres : debarquement [milieu|p3|r1|calme|voisins_ok|expansion] 99% (7 parties); debarquement [milieu|p2|r1|calme|voisins_ok|expansion] 96% (10 parties); attaque_nation [milieu|p3|r1|calme|voisins_ok|expansion] 98% (7 parties); attaque_nation [milieu|p2|r1|calme|voisins_ok|expansion] 95% (10 parties); ameliorer [milieu|p2|r1|calme|voisins_ok|expansion] 95% (9 parties)
 Décisions à éviter : paix_attaquant [milieu|p1|r4|menace|voisins_ok|survie] 0% (2 parties); rompre_enferme [milieu|p1|r4|calme|voisins_ok|expansion] 0% (2 parties); ameliorer [milieu|p0|r4|menace|voisin_fort|survie] 0% (2 parties); alliance_demander [fin|p2|r2|menace|voisin_fort|survie] 0% (2 parties); alliance_demander [fin|p2|r2|menace|voisin_fort|expansion] 0% (2 parties)
+
+## 2026-12-11 18:57 UTC · Medium
+Départs frais frais-013 : h01a 33/50, g013b 31/50, g010c 31/50, h01c 30/50, g013d 29/50, g013a 29/50, g013e 28/50, g013c 27/50, h01b 22/50
+g010c reste championne (31/50) : aucune variante ne la bat d'au moins 3 victoires.
+Force réelle de g010c : 128/200 victoires sur départs frais (64%).
+Choix du mode : 134 situations observées, 30 avec un mode nettement meilleur (a0P0c0t0N→consolidation, a2P1c0t0N→consolidation, a0P0c0t1N→assaut, a1P0c0t1L→expansion, a2P0c0t1L→consolidation, a0P0c1t3L→expansion)
+Recherche guidée (réglage → sens, gain moyen observé) : guerreNavires ↓ +14%, keepLate ↑ +14%, boatFrac ↓ +10%, boatEvery ↓ +9%, defendRatio ↑ +9%, defPosts ↓ +8%
+Navigateur (vrai jeu) : g010c assistée 2/2, g009c assistée 2/2, v11a assistée 1/1, v8a assistée 1/2, v7a assistée 0/1,  seule 0/2
+Style de l'utilisateur (7 partie(s) assistée(s) gagnée(s)) : debarquement 23, construire_Warship 21, attaque_nation 8, attaque_libre 2, construire_MIRV 1, target 0
+Réseau appris : arbres LightGBM · 550 parties, 73888 situations (816 « et si ») ; perte 0.3796 contre 0.6683 sans réseau (gain 43.2%), tri gagnées/perdues 99% → utilisé
+Optuna : 78 versions mesurées, 24 réglages cherchés (les plus liés à la victoire : factories, upgSam, defPosts, nukeMinCities, bigFoeKeep) ; meilleure note h01a 68%
+Zones de départ : 15 zones mesurées ; meilleures 4:2 +12%, 4:1 +11%, 5:2 +10% ; pires 7:0 -28%, 6:1 -26%, 8:1 -24%
+- g014a : Génération 14 : g010c + réglages proposés par Optuna : factories=0.543, upgSam=0.895, defPosts=1.025, nukeMinCities=0.105, bigFoeKeep=0.621, upgPart=0.364, counter=0.198, extendEvery=51…
+- g014b : Génération 14 : g010c × h01a + mutation de boxBreakEvery, boxedFrom, modes.assaut.reseauOn, modes.consolidation, modes.survie + imitation de l'utilisateur (7 victoire(s) : guerreOn=1, guerreNavires=5, guerreMinCommerce=1, boatEvery=137, boatFrac=0.294)
+- g014c : Génération 14 : g010c + réglages proposés par Optuna : factories=0.46, upgSam=0.799, defPosts=1.13, nukeMinCities=0.254, bigFoeKeep=0.71, upgPart=0.373, counter=0.099, extendEvery=94…
+- g014d : Génération 14 : g010c + mode choisi par le réseau appris (marge 3%)
+- g014e : Génération 14 : g010c + mode choisi par le réseau appris (marge 8%)
+Garde-fou : 6/6 versions jouent correctement dans le moteur
+Simulations « et si » : 100 parties de g010c avec un mode imposé (apprentissage du réseau).
+Génération 14 jouée sur 50 départs frais (frais-014) : g010c, g014a, g014b, g014c, g014d, g014e
+Décisions les plus sûres : debarquement [milieu|p3|r1|calme|voisins_ok|expansion] 99% (7 parties); debarquement [milieu|p2|r1|calme|voisins_ok|expansion] 96% (10 parties); attaque_nation [milieu|p3|r1|calme|voisins_ok|expansion] 98% (7 parties); attaque_nation [milieu|p2|r1|calme|voisins_ok|expansion] 95% (10 parties); ameliorer [milieu|p2|r1|calme|voisins_ok|expansion] 95% (9 parties)
+Décisions à éviter : paix_attaquant [milieu|p1|r4|menace|voisins_ok|survie] 0% (2 parties); rompre_enferme [milieu|p1|r4|calme|voisins_ok|expansion] 0% (2 parties); ameliorer [milieu|p0|r4|menace|voisin_fort|survie] 0% (2 parties); alliance_demander [fin|p2|r2|menace|voisin_fort|survie] 0% (2 parties); alliance_demander [fin|p2|r2|menace|voisin_fort|expansion] 0% (2 parties)
