@@ -135,6 +135,7 @@
     siloVilles: P(6, 1, 40, "armes", "nombre de villes à partir duquel on veut un silo (dissuasion, riposte)"),
     // adaptation à la partie : la défense anti-bombe suit la menace réelle (silos ennemis, bombes déjà reçues)
     menaceOn: P(0, 0, 1, "defense", "1 = nombre de SAM et silo selon la menace nucléaire observée dans cette partie"),
+    menaceAllies: P(1, 0, 1, "defense", "poids des silos de nos ALLIÉS dans la menace (une alliance expire ou se rompt : 1 = autant qu'un ennemi)"),
     menacePoids: P(0.5, 0, 3, "defense", "SAM en plus par unité de menace (pour 4 villes)"),
     // riposte nucléaire — idée de l'utilisateur : qui nous bombarde reçoit la plus grosse salve possible,
     // en saturant ses intercepteurs (n SAM prêts → n bombes A sur les SAM, puis la bombe H passe)
@@ -542,12 +543,12 @@
     const nb = m.bombesRecues || 0;
     if (nb > (etat.nbBombes || 0)) etat.bombesVues = (etat.bombesVues || 0) + nb - (etat.nbBombes || 0);
     etat.nbBombes = nb;
-    if (p.epargneOn >= 0.5) {
+    {
       const cS = (obs.couts && obs.couts.SAMLauncher) || Infinity;
       let vSam = m.villes >= p.samMinVilles ? Math.ceil(m.villes * p.samParVille) : 0, vSilo = m.villes >= p.siloVilles;
       if (p.menaceOn >= 0.5) {
-        // menace de cette partie : ennemis (non alliés) qui ont des silos + bombes déjà reçues
-        const armes = obs.joueurs.filter((q) => q.vivant && !q.allie && (q.silos || 0) > 0).length;
+        // menace de cette partie : joueurs armés (silos) — les alliés comptent aussi (menaceAllies) — + bombes déjà reçues
+        const armes = obs.joueurs.filter((q) => q.vivant && (q.silos || 0) > 0).reduce((s_, q) => s_ + (q.allie ? p.menaceAllies : 1), 0);
         const menace = armes + 2 * (etat.bombesVues || 0);
         vSam = m.villes < p.samMinVilles ? 0 : menace === 0 ? 1 : Math.ceil(m.villes * p.samParVille * (1 + p.menacePoids * menace));
         vSam = Math.min(vSam, Math.ceil(m.villes * 0.75));
@@ -557,8 +558,8 @@
         if (tk % 600 === 0) note("menace", "menace nucléaire " + menace + " (" + armes + " ennemi(s) armé(s), " + (etat.bombesVues || 0) + " bombe(s) reçue(s)) → " + vSam + " SAM voulus" + (vSilo ? ", silo voulu" : ""));
       }
       etat.samVoulu = vSam;
-      if (p.samOn >= 0.5 && (m.sams || 0) < vSam && cS < Infinity) objectif = cS;
-      else if (!m.silos && vSilo) {
+      if (p.epargneOn >= 0.5 && p.samOn >= 0.5 && (m.sams || 0) < vSam && cS < Infinity) objectif = cS;
+      else if (p.epargneOn >= 0.5 && !m.silos && vSilo) {
         objectif = obs.couts.MissileSilo;
         if (m.or >= objectif && tk - (etat.lastSilo || -1e9) >= 20) {
           etat.lastSilo = tk;

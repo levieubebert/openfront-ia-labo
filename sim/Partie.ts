@@ -309,6 +309,16 @@ export async function jouer(o: Options) {
     }
     return 0;
   };
+  // SAM qui peuvent abattre nos bombes : ceux de tous les joueurs qui ne sont pas amis (règle du moteur)
+  const samsQuiTirent = () => {
+    const out: { t: number; x: number; y: number; r: number; prets: number }[] = [];
+    for (const q of game.players()) {
+      if (q === me || !q.isAlive() || me.isFriendly(q)) continue;
+      for (const u of q.units(UnitType.SAMLauncher)) if (!u.isUnderConstruction())
+        out.push({ t: u.tile(), x: game.x(u.tile()), y: game.y(u.tile()), r: game.config().samRange(u.level()), prets: Math.max(0, u.level() - u.missileTimerQueue().length) });
+    }
+    return out;
+  };
   // superposition : améliore le bâtiment de ce type au niveau le plus bas (tirage reproductible parmi les ex aequo)
   const ameliorer = (u: UnitType, niveauMax?: number): boolean => {
     const ok = me.units(u).filter((x) => me.canUpgradeUnit(x) && !(niveauMax && x.level() >= niveauMax));
@@ -341,8 +351,10 @@ export async function jouer(o: Options) {
       case "frappe": {
         // 1) bombe H en attente : elle part pendant que les SAM ennemis rechargent (9 s après avoir tiré)
         const cA = cout(UnitType.AtomBomb), cH = cout(UnitType.HydrogenBomb), tk = game.ticks();
-        const couvertureDe = (pl: any, tile: number) => { const x = game.x(tile), y = game.y(tile);
-          return pl.units(UnitType.SAMLauncher).filter((u: any) => !u.isUnderConstruction() && (game.x(u.tile()) - x) * (game.x(u.tile()) - x) + (game.y(u.tile()) - y) * (game.y(u.tile()) - y) <= game.config().samRange(u.level()) * game.config().samRange(u.level())).length; };
+        // le moteur : TOUT SAM d'un joueur non allié intercepte nos bombes (la cible, ses alliés, les autres) ; ceux de nos alliés jamais
+        const samsHostiles = samsQuiTirent();
+        const couvertureDe = (_pl: any, tile: number) => { const x = game.x(tile), y = game.y(tile);
+          return samsHostiles.filter((m) => (m.x - x) * (m.x - x) + (m.y - y) * (m.y - y) <= m.r * m.r).length; };
         if (frappeEnCours) {
           if (tk - frappeEnCours.t0 > 300) { frappeEnCours = null; break; }
           if (couvertureDe(game.player(a.cible), frappeEnCours.tile) === 0 && a.pret > 0 && a.budget >= cH && me.canBuild(UnitType.HydrogenBomb, frappeEnCours.tile) !== false) {
@@ -352,8 +364,7 @@ export async function jouer(o: Options) {
         }
         // 2) cibles stratégiques : silos d'abord, puis les plus grosses villes ; pour chacune, les SAM prêts qui la couvrent
         const cible = game.player(a.cible);
-        const sams = cible.units(UnitType.SAMLauncher).filter((u) => !u.isUnderConstruction()).map((u) => ({ t: u.tile(), x: game.x(u.tile()), y: game.y(u.tile()),
-          r: game.config().samRange(u.level()), prets: Math.max(0, u.level() - u.missileTimerQueue().length) }));
+        const sams = samsHostiles;
         const cibles = [...cible.units(UnitType.MissileSilo).map((u) => ({ u, val: 10 + u.level() })), ...cible.units(UnitType.City).map((u) => ({ u, val: u.level() * 2 }))].map(({ u, val }) => {
           const x = game.x(u.tile()), y = game.y(u.tile());
           const couv = sams.filter((m) => (m.x - x) * (m.x - x) + (m.y - y) * (m.y - y) <= m.r * m.r && m.prets > 0);
@@ -383,7 +394,14 @@ export async function jouer(o: Options) {
         if (t === undefined) {
           const villes = cible.units(UnitType.City);
           if (a.sur === "ville") villes.sort((x, y) => y.level() - x.level());   // riposte : la plus grosse ville d'abord
-          if (villes.length) t = a.sur === "ville" ? villes[(a.index ?? 0) % villes.length].tile() : villes[Math.floor(a.choix * villes.length)].tile();
+          if (villes.length && a.sur === "ville") t = villes[(a.index ?? 0) % villes.length].tile();
+          else if (villes.length) {   // bombe simple : une ville qu'aucun SAM non allié ne couvre, sinon la moins couverte
+            const hs = samsQuiTirent();
+            const couv = (u: any) => { const x = game.x(u.tile()), y = game.y(u.tile()); return hs.filter((m) => (m.x - x) * (m.x - x) + (m.y - y) * (m.y - y) <= m.r * m.r).reduce((s, m) => s + Math.max(1, m.prets), 0); };
+            const notes = villes.map((u) => ({ u, c: couv(u) })), cmin = Math.min(...notes.map((n) => n.c));
+            const libres = notes.filter((n) => n.c === cmin);
+            t = libres[Math.floor(a.choix * libres.length)].u.tile();
+          }
         }
         if (t !== undefined && me.canBuild(UNITE[a.unite], t) !== false) send({ type: "build_unit", unit: UNITE[a.unite], tile: t });
         break;
