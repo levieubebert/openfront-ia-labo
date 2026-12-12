@@ -1,23 +1,23 @@
 {
  "diff": "Medium",
- "champion": "g016e",
+ "champion": "g017d",
  "mesure": {
   "n": 50,
-  "v": 35,
-  "tick": 37221
+  "v": 36,
+  "tick": 46161
  },
  "force_reelle": {
-  "v": 35,
+  "v": 36,
   "n": 50
  },
- "jeu_en_cours": "frais-017",
+ "jeu_en_cours": "frais-018",
  "testees": [
-  "g016e",
-  "g017a",
-  "g017b",
-  "g017c",
   "g017d",
-  "g017e"
+  "g018a",
+  "g018b",
+  "g018c",
+  "g018d",
+  "g018e"
  ],
  "historique": {
   "frais-004": "v13b",
@@ -33,7 +33,8 @@
   "frais-014": "g010c",
   "frais-015": "g014b",
   "frais-016": "g014b",
-  "frais-017": "g016e"
+  "frais-017": "g016e",
+  "frais-018": "g017d"
  },
- "maj": "2026-12-12T01:13:24.441825+00:00"
+ "maj": "2026-12-12T03:01:52.637609+00:00"
 }
