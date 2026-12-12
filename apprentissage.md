@@ -330,3 +330,25 @@ Simulations « et si » : 100 parties de g017d avec un mode imposé (apprentissa
 Génération 18 jouée sur 50 départs frais (frais-018) : g017d, g018a, g018b, g018c, g018d, g018e
 Décisions les plus sûres : debarquement [milieu|p3|r1|calme|voisins_ok|expansion] 99% (8 parties); debarquement [milieu|p2|r1|calme|voisins_ok|expansion] 96% (11 parties); attaque_nation [milieu|p3|r1|calme|voisins_ok|expansion] 98% (8 parties); attaque_nation [milieu|p2|r1|calme|voisins_ok|expansion] 96% (11 parties); ameliorer [milieu|p2|r1|calme|voisins_ok|expansion] 96% (10 parties)
 Décisions à éviter : paix_attaquant [milieu|p1|r4|menace|voisins_ok|survie] 0% (2 parties); rompre_enferme [milieu|p1|r4|calme|voisins_ok|expansion] 0% (2 parties); ameliorer [milieu|p0|r4|menace|voisin_fort|survie] 0% (2 parties); alliance_demander [fin|p2|r2|menace|voisin_fort|survie] 0% (2 parties); alliance_demander [fin|p2|r2|menace|voisin_fort|expansion] 0% (2 parties)
+
+## 2026-12-12 04:50 UTC · Medium
+Départs frais frais-018 : g018b 36/50, g018c 36/50, g018a 35/50, g018e 32/50, g018d 32/50, g017d 31/50
+Nouvelle championne : g018b (36/50) bat g017d (31/50) sur les mêmes départs.
+Force réelle de g018b : 36/50 victoires sur départs frais (72%).
+Choix du mode : 134 situations observées, 44 avec un mode nettement meilleur (a1P1c0t0N→assaut, a2P1c0t0N→consolidation, a0P0c0t1N→assaut, a0P0c0t1L→assaut, a1P0c0t1L→assaut, a2P0c0t1L→consolidation)
+Recherche guidée (réglage → sens, gain moyen observé) : frappeSature ↑ +14%, riposteOn ↑ +12%, keepLate ↑ +9%, frappeOn ↑ +6%, counter ↑ +6%, defendRatio ↑ +6%
+Navigateur (vrai jeu) : g014b assistée 1/1, g010c seule 1/1, g010c assistée 2/2, g009c assistée 2/2, v11a assistée 1/1, v8a assistée 1/2
+Style de l'utilisateur (8 partie(s) assistée(s) gagnée(s)) : debarquement 21, construire_Warship 18, attaque_nation 7, attaque_libre 2, construire_MIRV 2, warship 0
+Réseau appris : arbres LightGBM · 2635 parties, 354587 situations (5193 « et si ») ; perte 0.3886 contre 0.6672 sans réseau (gain 41.8%), tri gagnées/perdues 98% → utilisé
+Optuna : 106 versions mesurées, 24 réglages cherchés (les plus liés à la victoire : factories, upgSam, counter, bigFoeKeep, defPosts) ; meilleure note g018b 77%
+Zones de départ : 15 zones mesurées ; meilleures 4:1 +11%, 4:2 +11%, 5:2 +10% ; pires 7:0 -35%, 6:1 -32%, 8:1 -30%
+- g019a : Génération 19 : g018b + réglages proposés par Optuna : factories=0.443, upgSam=0.905, counter=0.55, bigFoeKeep=0.663, defPosts=1.178, boxedFrom=11843, boxBreakEvery=737, nukeMinCities=0.708…
+- g019b : Génération 19 : g018b × g018c + mutation de boxBreak, counter, defPosts, finirOn, midFrom, modes.consolidation.upgUsine, modes.survie.boatFrac, nukeMinCities, reseauMarge, survPression, upgPart, upgPort, upgSam + imitation de l'utilisateur (8 victoire(s) : guerreOn=1, guerreNavires=5, guerreMinCommerce=1, boatEvery=67, boatFrac=0.497)
+- g019c : Génération 19 : g018b + réglages proposés par Optuna : factories=0.648, upgSam=0.849, counter=0.36, bigFoeKeep=0.583, defPosts=1.07, boxedFrom=14975, boxBreakEvery=713, nukeMinCities=1.116…
+- g019d : Génération 19 : g018b + mode choisi par le réseau appris (marge 3%)
+- g019e : Génération 19 : g018b + mode choisi par le réseau appris (marge 8%)
+Garde-fou : 6/6 versions jouent correctement dans le moteur
+Simulations « et si » : 100 parties de g018b avec un mode imposé (apprentissage du réseau).
+Génération 19 jouée sur 50 départs frais (frais-019) : g018b, g019a, g019b, g019c, g019d, g019e
+Décisions les plus sûres : debarquement [milieu|p3|r1|calme|voisins_ok|expansion] 99% (8 parties); debarquement [milieu|p2|r1|calme|voisins_ok|expansion] 96% (11 parties); attaque_nation [milieu|p3|r1|calme|voisins_ok|expansion] 98% (8 parties); attaque_nation [milieu|p2|r1|calme|voisins_ok|expansion] 96% (11 parties); ameliorer [milieu|p2|r1|calme|voisins_ok|expansion] 96% (10 parties)
+Décisions à éviter : paix_attaquant [milieu|p1|r4|menace|voisins_ok|survie] 0% (2 parties); rompre_enferme [milieu|p1|r4|calme|voisins_ok|expansion] 0% (2 parties); ameliorer [milieu|p0|r4|menace|voisin_fort|survie] 0% (2 parties); alliance_demander [fin|p2|r2|menace|voisin_fort|survie] 0% (2 parties); alliance_demander [fin|p2|r2|menace|voisin_fort|expansion] 0% (2 parties)
